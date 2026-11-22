@@ -210,6 +210,8 @@ func UploadThreadSnapshot(user *model.User, payload UploadPayload) (*model.Threa
 		return uploadCodexLikeSnapshot(user, payload, model.ProviderOpenCode)
 	case model.ProviderPi:
 		return uploadCodexLikeSnapshot(user, payload, model.ProviderPi)
+	case model.ProviderAntigravity:
+		return uploadCodexLikeSnapshot(user, payload, model.ProviderAntigravity)
 	default:
 		return nil, errors.New("unsupported provider")
 	}
@@ -309,7 +311,7 @@ func UploadIdentity(payload UploadPayload) (string, string, error) {
 			return "", "", err
 		}
 		providerThreadID = claudeProviderThreadID(threadID)
-	case model.ProviderCodex, model.ProviderOpenCode, model.ProviderPi:
+	case model.ProviderCodex, model.ProviderOpenCode, model.ProviderPi, model.ProviderAntigravity:
 		threadID, err := snapshotThreadIdentity(payload.Thread)
 		if err != nil {
 			return "", "", err

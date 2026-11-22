@@ -2113,3 +2113,52 @@ func TestRetiredAmpWritesAreRejectedByService(t *testing.T) {
 		t.Fatalf("upload rejection: %v", err)
 	}
 }
+
+func TestUploadThreadSnapshotSupportsAntigravity(t *testing.T) {
+	t.Cleanup(closeModelDB(t))
+	if err := model.InitSQLite(filepath.Join(t.TempDir(), "antigravity.db")); err != nil {
+		t.Fatal(err)
+	}
+	user := &model.User{Username: "alice", GitHubID: "github-alice", APIKeyHash: "agy-test", APIKeyPrefix: "agy"}
+	if err := model.UserDB.Save(user); err != nil {
+		t.Fatal(err)
+	}
+	payload := thread.UploadPayload{
+		Provider: model.ProviderAntigravity,
+		RepoURL:  "https://github.com/jieliapp/plugins.git",
+		Branch:   "main",
+		Thread: json.RawMessage(`{
+			"id":"T-agy-conv-1",
+			"title":"Sync Antigravity thread",
+			"model":"gemini-4-neon-high",
+			"cwd":"/repo",
+			"created_ms":1763560000000,
+			"updated_ms":1763560005000,
+			"messages":[
+				{"role":"user","message_id":"agy-step-0","content":"Hello Antigravity"},
+				{"role":"assistant","message_id":"agy-step-1","content":"Hi from Antigravity"}
+			]
+		}`),
+	}
+	provider, threadID, err := thread.UploadIdentity(payload)
+	if err != nil {
+		t.Fatalf("upload identity: %v", err)
+	}
+	if provider != model.ProviderAntigravity || threadID != "T-agy-conv-1" {
+		t.Fatalf("unexpected identity: provider=%q threadID=%q", provider, threadID)
+	}
+	stored, err := thread.UploadThreadSnapshot(user, payload)
+	if err != nil {
+		t.Fatalf("upload antigravity snapshot: %v", err)
+	}
+	if stored.Provider != model.ProviderAntigravity || stored.ProviderThreadID != "T-agy-conv-1" || stored.MessageCount != 2 {
+		t.Fatalf("unexpected stored thread: %+v", stored)
+	}
+	facets, err := thread.ThreadFacets(user)
+	if err != nil {
+		t.Fatalf("thread facets: %v", err)
+	}
+	if len(facets.Providers) != 1 || facets.Providers[0].ID != model.ProviderAntigravity || facets.Providers[0].Label != "Antigravity" {
+		t.Fatalf("expected Antigravity provider in facets, got %#v", facets.Providers)
+	}
+}
