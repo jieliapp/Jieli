@@ -73,7 +73,7 @@ func InitSQLite(path string) error {
 		_ = adapter.Close()
 		return err
 	}
-	if err := thing.AutoMigrate(&SiteSettings{}, &EmailToken{}, &User{}, &Subscription{}, &Thread{}, &ThreadMessage{}, &ThreadLabel{}, &DailyActivity{}, &Attachment{}, &ThreadAttachment{}); err != nil {
+	if err := thing.AutoMigrate(&SiteSettings{}, &EmailToken{}, &User{}, &Subscription{}, &Thread{}, &ThreadMessage{}, &ThreadLabel{}, &DailyActivity{}, &Attachment{}, &ThreadAttachment{}, &Memory{}); err != nil {
 		_ = adapter.Close()
 		return err
 	}
@@ -136,6 +136,12 @@ func ensureSQLiteIndexes(adapter thing.DBAdapter) error {
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_google_id_present ON users (google_id) WHERE google_id <> ''",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_threads_share_slug_present ON threads (share_slug) WHERE share_slug <> ''",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_attachments_public_id ON attachments (public_id)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_memories_public_id ON memories (public_id)",
+		"DROP INDEX IF EXISTS uniq_memories_logical_key",
+		"DROP INDEX IF EXISTS uniq_memories_logical_key_ci",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_memories_logical_key_v2 ON memories (user_id, repo_key, provider, source_id, relative_path) WHERE deleted = 0",
+		"CREATE INDEX IF NOT EXISTS idx_memories_user_updated ON memories (user_id, content_updated_at_ms DESC, id DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_memories_user_repo_provider_kind ON memories (user_id, repo, provider, kind)",
 	}
 	for _, statement := range statements {
 		if _, err := adapter.Exec(context.Background(), statement); err != nil {
@@ -179,6 +185,10 @@ func initModelHandles() error {
 	if err != nil {
 		return err
 	}
+	MemoryDB, err = thing.Use[*Memory]()
+	if err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -191,4 +201,5 @@ func resetModelHandles() {
 	DailyActivityDB = nil
 	AttachmentDB = nil
 	ThreadAttachmentDB = nil
+	MemoryDB = nil
 }

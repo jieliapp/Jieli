@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	threadListScanLimit              = 300
 	longThreadMessagesCacheThreshold = 200
 	longThreadMessagesCacheMaxBytes  = 64 << 20
 )
@@ -267,7 +266,17 @@ func FindThreads(user *model.User, options FindOptions) (FindResult, error) {
 		offset = 0
 	}
 	query := parseFindQuery(options.Query)
-	threads, err := model.ThreadDB.Where("user_id = ?", user.ID).Fetch(0, threadListScanLimit)
+	clauses := []string{"user_id = ?"}
+	args := []any{user.ID}
+	if provider := strings.TrimSpace(options.Provider); provider != "" {
+		clauses = append(clauses, "provider = ?")
+		args = append(args, provider)
+	}
+	if query.Repo != "" {
+		clauses = append(clauses, "LOWER(repo) = LOWER(?)")
+		args = append(args, query.Repo)
+	}
+	threads, err := model.ThreadDB.Where(strings.Join(clauses, " AND "), args...).All()
 	if err != nil {
 		return FindResult{}, err
 	}

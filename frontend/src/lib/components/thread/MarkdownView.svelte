@@ -5,10 +5,11 @@
   let {
     source,
     codeTheme = 'light',
-    codeComments = false
-  }: { source: string; codeTheme?: CodeTheme; codeComments?: boolean } = $props();
+    codeComments = false,
+    strictLinks = false
+  }: { source: string; codeTheme?: CodeTheme; codeComments?: boolean; strictLinks?: boolean } = $props();
 
-  const html = $derived(renderMarkdown(source, { codeComments }));
+  const html = $derived(renderMarkdown(source, { codeComments, strictLinks }));
 
   let container = $state<HTMLDivElement>();
 

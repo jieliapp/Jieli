@@ -57,6 +57,21 @@ md.validateLink = (url: string) => {
 };
 
 const allowedUri = /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i;
+const strictAllowedUri = /^(?:(?:https?|mailto):|\/(?:memories|threads)\/(?!\.\.?$)[A-Za-z0-9_.-]+(?:#[^\s]*)?$|#)/i;
+
+/** Strip leading YAML frontmatter block so Claude memory metadata does not render as a Setext heading. */
+export function stripYamlFrontmatter(source: string): string {
+  const normalized = (source ?? '').replace(/\r\n/g, '\n');
+  if (!normalized.startsWith('---\n')) return source ?? '';
+  const rest = normalized.slice(4);
+  const endIdx = rest.indexOf('\n---');
+  if (endIdx < 0) return source ?? '';
+  const after = rest.slice(endIdx + 4);
+  if (after === '' || after.startsWith('\n')) {
+    return after.replace(/^\n+/, '');
+  }
+  return source ?? '';
+}
 
 /**
  * Render Markdown to sanitized HTML. Thread content is user-controlled and
@@ -71,6 +86,7 @@ const RENDER_CACHE_LIMIT = 4000;
 
 export interface MarkdownRenderOptions {
   codeComments?: boolean;
+  strictLinks?: boolean;
 }
 
 interface CodeComment {
@@ -235,7 +251,8 @@ function renderCodeComments(comments: CodeComment[]): string {
 export function renderMarkdown(source: string, options: MarkdownRenderOptions = {}): string {
   const input = source ?? '';
   const codeComments = options.codeComments === true;
-  const key = `${codeComments ? 'comments' : 'markdown'}\u0000${input}`;
+  const strictLinks = options.strictLinks === true;
+  const key = `${codeComments ? 'comments' : 'markdown'}:${strictLinks ? 'strict' : 'default'}\u0000${input}`;
   const cached = renderCache.get(key);
   if (cached !== undefined) return cached;
 
@@ -244,7 +261,7 @@ export function renderMarkdown(source: string, options: MarkdownRenderOptions = 
   const html = DOMPurify.sanitize(raw, {
     ADD_ATTR: ['target', 'rel'],
     ADD_URI_SAFE_ATTR: ['d'],
-    ALLOWED_URI_REGEXP: allowedUri,
+    ALLOWED_URI_REGEXP: strictLinks ? strictAllowedUri : allowedUri,
     FORBID_TAGS: ['style', 'iframe', 'form', 'script'],
     FORBID_ATTR: ['onerror', 'onload', 'onclick']
   });

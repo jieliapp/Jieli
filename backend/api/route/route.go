@@ -19,6 +19,8 @@ import (
 	"github.com/jieliapp/jieli/backend/model"
 	attachmentservice "github.com/jieliapp/jieli/backend/service/attachment"
 	authservice "github.com/jieliapp/jieli/backend/service/auth"
+	memoryservice "github.com/jieliapp/jieli/backend/service/memory"
+	searchservice "github.com/jieliapp/jieli/backend/service/search"
 	threadservice "github.com/jieliapp/jieli/backend/service/thread"
 	userservice "github.com/jieliapp/jieli/backend/service/user"
 )
@@ -42,6 +44,7 @@ const (
 	githubOAuthStateCookieName = "jieli_oauth_state"
 	googleOAuthStateCookieName = "jieli_oauth_state_google"
 	threadUploadMaxBodyBytes   = 64 << 20
+	memoryUploadMaxBodyBytes   = 2 << 20
 )
 
 func Register(router *gin.Engine) {
@@ -53,6 +56,7 @@ func RegisterWithConfig(router *gin.Engine, cfg Config) {
 	uploadLimiter := newUploadRateLimiter(10, time.Minute)
 	uploadGate := newUserUploadGate()
 	attachmentLimiter := newUploadRateLimiter(60, time.Minute)
+	memoryLimiter := newUploadRateLimiter(120, time.Minute)
 
 	uploadThreadSnapshot := func(c *gin.Context) {
 		user := middleware.CurrentAPIUser(c)
@@ -161,12 +165,109 @@ func RegisterWithConfig(router *gin.Engine, cfg Config) {
 		c.JSON(http.StatusOK, gin.H{"url": attachmentURL(c, baseURL, cfg.R2PublicBaseURL, stored)})
 	}
 
+	uploadMemory := func(c *gin.Context) {
+		user := middleware.CurrentAPIUser(c)
+		if !memoryLimiter.allow(user.ID, time.Now()) {
+			c.JSON(http.StatusTooManyRequests, common.Response{Success: false, Message: "memory upload rate limit exceeded"})
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, memoryUploadMaxBodyBytes)
+		var payload memoryservice.UploadPayload
+		if err := c.ShouldBindJSON(&payload); err != nil {
+			var maxBytesError *http.MaxBytesError
+			if errors.As(err, &maxBytesError) {
+				c.JSON(http.StatusRequestEntityTooLarge, common.Response{Success: false, Message: "memory payload too large"})
+				return
+			}
+			c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "invalid memory payload"})
+			return
+		}
+		res, err := memoryservice.UpsertMemory(user, payload)
+		if err != nil {
+			writeUploadMemoryError(c, err)
+			return
+		}
+		common.OK(c, gin.H{
+			"id":            res.Memory.ID,
+			"public_id":     res.Memory.PublicID,
+			"url":           "/memories/" + res.Memory.PublicID,
+			"repo":          res.Memory.Repo,
+			"provider":      res.Memory.Provider,
+			"relative_path": res.Memory.RelativePath,
+			"kind":          res.Memory.Kind,
+			"content_hash":  res.Memory.ContentHash,
+			"created":       res.Created,
+			"unchanged":     res.Unchanged,
+			"stale_ignored": res.StaleIgnored,
+		})
+	}
+	findPluginResources := func(c *gin.Context) {
+		q := c.Query("q")
+		if q == "" {
+			q = c.Query("search")
+		}
+		result, err := searchservice.Find(middleware.CurrentAPIUser(c), searchservice.FindOptions{
+			Query:    q,
+			Repo:     c.Query("repo"),
+			Provider: c.Query("provider"),
+			Type:     c.Query("type"),
+			Label:    c.Query("label"),
+			Page:     queryInt(c, "page"),
+			PageSize: queryInt(c, "page_size"),
+		})
+		if err != nil {
+			if errors.Is(err, searchservice.ErrInvalidType) {
+				c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "invalid type filter; expected thread or memory"})
+				return
+			}
+			c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "find failed"})
+			return
+		}
+		common.OK(c, result)
+	}
+	readPluginResource := func(c *gin.Context) {
+		target := c.Query("id")
+		if target == "" {
+			target = c.Query("target")
+		}
+		truncateTools := c.Query("truncate_tool_results") == "1" || strings.EqualFold(c.Query("truncate_tool_results"), "true")
+		result, err := searchservice.Read(middleware.CurrentAPIUser(c), searchservice.ReadOptions{
+			Target:              target,
+			Type:                c.Query("type"),
+			Repo:                c.Query("repo"),
+			Format:              c.Query("format"),
+			TruncateToolResults: truncateTools,
+		})
+		if err != nil {
+			switch {
+			case errors.Is(err, searchservice.ErrAmbiguousID):
+				c.JSON(http.StatusConflict, common.Response{Success: false, Message: err.Error()})
+			case errors.Is(err, searchservice.ErrNotFound):
+				c.JSON(http.StatusNotFound, common.Response{Success: false, Message: "resource not found"})
+			default:
+				c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "invalid read request"})
+			}
+			return
+		}
+		c.Header("X-Jieli-Resource-Type", result.Type)
+		c.Header("X-Jieli-Resource-ID", result.ID)
+		c.Header("Cache-Control", "private, no-store")
+		if result.Format == "json" {
+			c.JSON(http.StatusOK, result.JSON)
+			return
+		}
+		c.Data(http.StatusOK, "text/markdown; charset=utf-8", []byte(result.Markdown))
+	}
+
 	// Plugin endpoints are authenticated with the user API key.
 	pluginAPI := router.Group("/plugin")
 	pluginAPI.POST("/attachments", middleware.APIKeyAuth(), uploadAttachment)
 	pluginAPI.POST("/threads/upload", middleware.APIKeyAuth(), uploadThreadSnapshot)
 	pluginAPI.POST("/threads/archive", middleware.APIKeyAuth(), archivePluginThread)
 	pluginAPI.GET("/threads", middleware.APIKeyAuth(), listPluginThreads)
+	pluginAPI.POST("/memories/upload", middleware.APIKeyAuth(), uploadMemory)
+	pluginAPI.GET("/find", middleware.APIKeyAuth(), findPluginResources)
+	pluginAPI.GET("/read", middleware.APIKeyAuth(), readPluginResource)
 
 	// Web frontend API — session-authenticated endpoints.
 	api := router.Group("/web/api")
@@ -603,6 +704,42 @@ func RegisterWithConfig(router *gin.Engine, cfg Config) {
 		common.OK(c, gin.H{"deleted": true})
 	})
 
+	memories := api.Group("/memories", middleware.SessionAuth(cfg.SessionSecret, cfg.CookieSecure))
+	memories.GET("", func(c *gin.Context) {
+		includeIndex := c.Query("include_index") == "1" || strings.EqualFold(c.Query("include_index"), "true")
+		result, err := memoryservice.ListMemories(middleware.CurrentSessionUser(c), memoryservice.ListOptions{
+			Search:       c.Query("search"),
+			Repo:         c.Query("repo"),
+			Provider:     c.Query("provider"),
+			Kind:         c.Query("kind"),
+			IncludeIndex: includeIndex,
+			Page:         queryInt(c, "page"),
+			PageSize:     queryInt(c, "page_size"),
+		})
+		if err != nil {
+			c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "list memories failed"})
+			return
+		}
+		common.OK(c, result)
+	})
+	memories.GET("/facets", func(c *gin.Context) {
+		facets, err := memoryservice.MemoryFacets(middleware.CurrentSessionUser(c))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "list memory facets failed"})
+			return
+		}
+		common.OK(c, facets)
+	})
+	memories.GET("/:id", func(c *gin.Context) {
+		detail, err := memoryservice.GetMemoryDetail(middleware.CurrentSessionUser(c), c.Param("id"), c.Query("repo"))
+		if err != nil {
+			c.JSON(http.StatusNotFound, common.Response{Success: false, Message: "memory not found"})
+			return
+		}
+		c.Header("Cache-Control", "private, no-store")
+		common.OK(c, detail)
+	})
+
 }
 
 func attachmentURL(c *gin.Context, publicBaseURL string, r2PublicBaseURL string, stored *model.Attachment) string {
@@ -637,6 +774,18 @@ func writeUploadThreadError(c *gin.Context, err error) {
 		return
 	}
 	c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "upload thread failed"})
+}
+
+func writeUploadMemoryError(c *gin.Context, err error) {
+	if errors.Is(err, memoryservice.ErrContentTooLarge) {
+		c.JSON(http.StatusRequestEntityTooLarge, common.Response{Success: false, Message: "memory content too large"})
+		return
+	}
+	if errors.Is(err, memoryservice.ErrEmptyContent) {
+		c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "memory content is empty"})
+		return
+	}
+	c.JSON(http.StatusBadRequest, common.Response{Success: false, Message: "upload memory failed"})
 }
 
 func PublicRuntimeConfig(cfg Config) map[string]bool {

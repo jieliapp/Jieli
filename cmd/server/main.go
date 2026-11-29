@@ -107,7 +107,13 @@ func serveFrontend(router *gin.Engine, frontend fs.FS, routeCfg route.Config) {
 		if route.ServeThreadExport(c, routeCfg) {
 			return
 		}
+		if route.ServeMemoryExport(c, routeCfg) {
+			return
+		}
 		if serveAgentThreadHint(c) {
+			return
+		}
+		if serveAgentMemoryHint(c) {
 			return
 		}
 		if strings.HasPrefix(c.Request.URL.Path, "/web/api/") {
@@ -226,8 +232,29 @@ func serveAgentThreadHint(c *gin.Context) bool {
 	return true
 }
 
+func serveAgentMemoryHint(c *gin.Context) bool {
+	if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		return false
+	}
+	memoryID, ok := plainMemoryPath(c.Request.URL.Path)
+	if !ok || wantsBrowserHTML(c.Request) {
+		return false
+	}
+	message := "This is a private Jieli memory page served by a SPA. Agents should not use WebFetch or curl on /memories/" + memoryID + ". If the Jieli plugin is installed, use the jieli-read skill. The skill reads /memories/" + memoryID + ".md with Authorization: Bearer $JIELI_API_KEY."
+	c.Data(http.StatusUnauthorized, "text/plain; charset=utf-8", []byte(message+"\n"))
+	return true
+}
+
 func plainThreadPath(rawPath string) (string, bool) {
-	value := strings.TrimPrefix(rawPath, "/threads/")
+	return plainResourcePath(rawPath, "/threads/")
+}
+
+func plainMemoryPath(rawPath string) (string, bool) {
+	return plainResourcePath(rawPath, "/memories/")
+}
+
+func plainResourcePath(rawPath string, prefix string) (string, bool) {
+	value := strings.TrimPrefix(rawPath, prefix)
 	if value == rawPath || value == "" || strings.Contains(value, "/") || strings.Contains(value, ".") {
 		return "", false
 	}

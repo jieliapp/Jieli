@@ -249,3 +249,62 @@ export interface ApiKeyRotateResult {
   api_key: string;
   prefix: string;
 }
+
+export type MemoryKind = 'topic' | 'index' | 'session_summary';
+
+export interface MemorySummary {
+  id: number;
+  public_id: string;
+  repo: string;
+  repo_url?: string;
+  provider: Provider;
+  source_id: string;
+  relative_path: string;
+  kind: MemoryKind;
+  memory_type?: string;
+  title: string;
+  summary: string;
+  origin_provider_thread_id?: string;
+  visibility: 'private';
+  content_updated_at: string;
+  created_at: string;
+  updated_at: string;
+  url: string;
+}
+
+export interface MemoryResolvedLink {
+  relative_path: string;
+  public_id: string;
+  title: string;
+  url: string;
+}
+
+export interface MemoryDetail extends MemorySummary {
+  content: string;
+  content_hash: string;
+  origin_thread_url?: string;
+  resolved_links?: MemoryResolvedLink[];
+}
+
+export interface MemoryListResult {
+  memories: MemorySummary[];
+  indexes: MemorySummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface MemoryListFilters {
+  search?: string;
+  repo?: string;
+  provider?: string;
+  kind?: MemoryKind | '';
+  include_index?: boolean;
+  page?: number;
+  page_size?: number;
+}
+
+export interface MemoryFacets {
+  providers: ProviderInfo[];
+  repos: string[];
+}

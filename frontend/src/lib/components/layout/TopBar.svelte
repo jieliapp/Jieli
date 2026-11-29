@@ -5,13 +5,15 @@
   import { t, localizedHref } from '$lib/stores/locale';
   import { authApi } from '$lib/api/auth';
   import ThreadsIcon from '$lib/components/icons/ThreadsIcon.svelte';
+  import MemoriesIcon from '$lib/components/icons/MemoriesIcon.svelte';
 
-  type AccountItem = { href: string; key: string; kind: 'profile' | 'threads' | 'settings' };
+  type AccountItem = { href: string; key: string; kind: 'profile' | 'threads' | 'memories' | 'settings' };
 
   function accountItems(username: string): AccountItem[] {
     return [
       { href: `/@${username}`, key: 'nav.profile', kind: 'profile' },
       { href: '/threads', key: 'nav.threads', kind: 'threads' },
+      { href: '/memories', key: 'nav.memories', kind: 'memories' },
       { href: '/web/settings', key: 'nav.settings', kind: 'settings' }
     ];
   }
@@ -59,6 +61,10 @@
         <a class="nav-link" class:active={isActive('/threads')} href="/threads">
           <span class="nav-link-icon"><ThreadsIcon /></span>
           <span>{$t('nav.threads')}</span>
+        </a>
+        <a class="nav-link" class:active={isActive('/memories')} href="/memories">
+          <span class="nav-link-icon"><MemoriesIcon /></span>
+          <span>{$t('nav.memories')}</span>
         </a>
       </nav>
     {:else}
@@ -115,6 +121,8 @@
                         </svg>
                       {:else if item.kind === 'threads'}
                         <ThreadsIcon />
+                      {:else if item.kind === 'memories'}
+                        <MemoriesIcon />
                       {:else}
                         <svg viewBox="0 0 24 24" fill="none">
                           <circle cx="12" cy="12" r="3" stroke="currentColor" />
