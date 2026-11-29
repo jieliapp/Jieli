@@ -8,7 +8,7 @@
 [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte&logoColor=white)](https://svelte.dev/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 
-Jieli 为 AI 编程对话提供**云端同步、备份、搜索和分享**：将 Claude Code、Codex 的本地会话实时同步到自己的服务器，方便跨设备查看、全文搜索和链接分享。
+Jieli 为 AI 编程对话提供**云端同步、备份、搜索和分享**：将 Claude Code、Codex 和 Google Antigravity 的本地会话同步到自己的服务器，方便跨设备查看、全文搜索和链接分享。
 
 支持同步历史会话和导出对话，数据由你掌控；其他 Agent 待支持。
 
@@ -39,6 +39,8 @@ cd Jieli
 ## 对话同步
 
 安装 Agent 对应的 [Jieli 插件](https://github.com/jieliapp/plugins)，将对话实时同步到自己的实例。
+
+Google Antigravity 用户可参照 [Antigravity 插件安装说明](https://github.com/jieliapp/jieli-plugins/tree/main/plugins/antigravity)，通过 `agy` 安装插件并启用自动同步。
 
 同步历史的 Claude Code、Codex 会话（需 Node.js 20+）：
 

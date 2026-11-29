@@ -8,7 +8,7 @@
 [![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat-square&logo=svelte&logoColor=white)](https://svelte.dev/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 
-Jieli provides **cloud sync, backup, search and sharing for AI coding conversations**: sync local Claude Code and Codex sessions to your own server in real time, browse them across devices, search their full text and share them by link.
+Jieli provides **cloud sync, backup, search and sharing for AI coding conversations**: sync local Claude Code, Codex and Google Antigravity sessions to your own server, browse them across devices, search their full text and share them by link.
 
 Sync historical sessions and export conversations while keeping control of your data. Support for other agents is planned.
 
@@ -39,6 +39,8 @@ The script builds and starts Jieli at [http://localhost:8080](http://localhost:8
 ## Sync conversations
 
 Install the [Jieli plugin](https://github.com/jieliapp/plugins) for your agent to sync conversations to your instance in real time.
+
+For Google Antigravity, follow the [Antigravity plugin guide](https://github.com/jieliapp/jieli-plugins/tree/main/plugins/antigravity) to install the plugin with `agy` and enable automatic session sync.
 
 To sync historical Claude Code and Codex sessions (requires Node.js 20+):
 
