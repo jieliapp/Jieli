@@ -1056,7 +1056,8 @@ func writeThreadMessageChanges(threadID int64, changedRows []*model.ThreadMessag
 			}
 		}
 		tx.Touch("thread_messages")
-		return nil
+		_, err := tx.Exec(`INSERT INTO thread_message_revisions(thread_id,revision) VALUES (?,1) ON CONFLICT(thread_id) DO UPDATE SET revision=revision+1`, threadID)
+		return err
 	})
 	if err != nil {
 		return err

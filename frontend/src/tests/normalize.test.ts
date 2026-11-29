@@ -24,6 +24,14 @@ function makeThread(messages: unknown[]): ThreadDetail {
 }
 
 describe('normalizeMessages', () => {
+  it('attaches an already-loaded tool result when the original oversized call is expanded', () => {
+    const thread = makeThread([
+      {role: 'assistant', content: [{type: 'tool_use', id: 'big', name: 'Read'}]},
+      {role: 'tool', content: [{type: 'tool_result', tool_use_id: 'big', content: 'paired result'}]}
+    ]);
+    const turns = normalizeMessages(thread, thread.messages.map((message, position) => ({position, message, expanded: position === 0})));
+    expect(turns[0].units).toMatchObject([{kind:'original', tools:[{kind:'tool', name:'Read', output:'paired result'}]}]);
+  });
   it('maps roles and assigns stable anchor ids', () => {
     const turns = normalizeMessages(
       makeThread([

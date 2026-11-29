@@ -5,6 +5,8 @@ import type {
   ThreadListFilters,
   ThreadListResult,
   ThreadSummary,
+  ThreadMessage,
+  TranscriptPage,
   Visibility
 } from './types';
 
@@ -45,6 +47,12 @@ export const threadsApi = {
   detail: (id: number | string) => api.get<ThreadDetail>(`/threads/${id}`),
 
   shared: (slug: string) => api.get<ThreadDetail>(`/share/${slug}`),
+
+  page: (resource: string, after?: number, revision?: string, signal?: AbortSignal) =>
+    api.get<TranscriptPage>(`${resource}/messages`, { after, revision }, signal),
+
+  message: (resource: string, position: number, revision: string, signal?: AbortSignal) =>
+    api.get<ThreadMessage>(`${resource}/messages/${position}`, { revision }, signal),
 
   updateMeta: (id: number | string, meta: ThreadMetaUpdate) =>
     api.patch<ThreadSummary>(`/threads/${id}/meta`, meta),

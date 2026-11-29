@@ -1,0 +1,65 @@
+package route
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jieliapp/jieli/backend/api/middleware"
+	"github.com/jieliapp/jieli/backend/common"
+	"github.com/jieliapp/jieli/backend/service/thread"
+)
+
+func registerTranscriptReader(api *gin.RouterGroup, cfg Config) {
+	read := func(c *gin.Context) {
+		request := thread.TranscriptRequest{ShareSlug: c.Param("slug"), ThreadKey: c.Param("id"), After: -1, Limit: thread.TranscriptPageLimit, Revision: c.Query("revision")}
+		if request.ShareSlug == "" {
+			if user, ok := middleware.ResolveSessionUser(c, cfg.SessionSecret); ok {
+				request.UserID = user.ID
+			}
+		}
+		bad := func() { c.JSON(http.StatusBadRequest, common.Response{Message: "invalid transcript cursor or limit"}) }
+		if value, ok := c.GetQuery("after"); ok {
+			after, err := strconv.Atoi(value)
+			if err != nil || after < 0 || request.Revision == "" {
+				bad()
+				return
+			}
+			request.After = after
+		}
+		if value, ok := c.GetQuery("limit"); ok {
+			limit, err := strconv.Atoi(value)
+			if err != nil || limit < 1 || limit > thread.TranscriptPageLimit {
+				bad()
+				return
+			}
+			request.Limit = limit
+		}
+		if value := c.Param("position"); value != "" {
+			position, err := strconv.Atoi(value)
+			if err != nil || position < 0 || request.Revision == "" {
+				bad()
+				return
+			}
+			request.Position = &position
+		}
+		c.Header("Cache-Control", "private, no-store")
+		c.Header("X-Robots-Tag", "noindex")
+		result, err := thread.ReadTranscript(c.Request.Context(), request)
+		switch {
+		case errors.Is(err, thread.ErrThreadNotFound):
+			c.JSON(http.StatusNotFound, common.Response{Message: "thread not found"})
+		case errors.Is(err, thread.ErrTranscriptChanged):
+			c.JSON(http.StatusConflict, common.Response{Message: err.Error()})
+		case err != nil:
+			c.JSON(http.StatusInternalServerError, common.Response{Message: "read transcript failed"})
+		default:
+			common.OK(c, result)
+		}
+	}
+	for _, path := range []string{"/threads/:id/messages", "/share/:slug/messages"} {
+		api.GET(path, read)
+		api.GET(path+"/:position", read)
+	}
+}

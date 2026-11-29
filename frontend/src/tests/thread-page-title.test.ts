@@ -6,7 +6,7 @@ import ThreadPage from '../routes/threads/[id]/+page.svelte';
 import type { ThreadDetail } from '../lib/api/types';
 
 const apiMocks = vi.hoisted(() => ({
-  detail: vi.fn()
+  page: vi.fn()
 }));
 
 // @ts-expect-error Vitest resolves `svelte` to the server entry; page onMount needs the client runtime.
@@ -23,7 +23,7 @@ vi.mock('$app/stores', () => ({
 
 vi.mock('$lib/api/threads', () => ({
   threadsApi: {
-    detail: apiMocks.detail
+    page: apiMocks.page
   }
 }));
 
@@ -60,20 +60,42 @@ describe('thread detail browser title', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     document.title = '';
-    apiMocks.detail.mockReset();
+    apiMocks.page.mockReset();
     vi.unstubAllGlobals();
   });
 
   it('uses the loaded thread title in the browser tab', async () => {
-    apiMocks.detail.mockResolvedValue(makeThread());
+    apiMocks.page.mockResolvedValue({ thread: makeThread(), entries: [], next_after: null, revision: 'first' });
     const component = mount(ThreadPage, { target: document.body });
 
     await vi.waitFor(() => {
-      expect(apiMocks.detail).toHaveBeenCalledWith('T-browser-title');
       expect(document.body.textContent).toContain('Fix browser tab title');
       expect(document.title).toBe('Fix browser tab title · Jieli');
     });
 
     unmount(component);
+  });
+
+  it('stops filling a collapsed transcript at three batches and retries from the last successful cursor', async () => {
+    const page = (start: number, last: boolean) => ({
+      thread: start === 0 ? makeThread() : undefined,
+      entries: [{ position: start, message: { role: 'assistant', content: `batch ${start}` } }],
+      next_after: last ? null : start,
+      revision: 'first'
+    });
+    apiMocks.page.mockResolvedValueOnce(page(0, false)).mockResolvedValueOnce(page(1, false))
+      .mockResolvedValueOnce(page(2, false)).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page(3, true));
+    const component = mount(ThreadPage, { target: document.body });
+    const button = (text: string) => [...document.querySelectorAll('button')].find((element) => element.textContent?.trim() === text);
+    try {
+      await vi.waitFor(() => expect(button('Load more messages')?.disabled).toBe(false));
+      expect(apiMocks.page).toHaveBeenCalledTimes(3);
+      button('Load more messages')?.click();
+      await vi.waitFor(() => expect(button('Retry')).toBeDefined());
+      button('Retry')?.click();
+      await vi.waitFor(() => expect(document.body.textContent).toContain('batch 3'));
+      expect(apiMocks.page.mock.calls.slice(-2).map((call) => call[1])).toEqual([2, 2]);
+      expect(button('Load more messages')).toBeUndefined();
+    } finally { unmount(component); }
   });
 });

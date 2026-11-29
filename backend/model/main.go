@@ -136,6 +136,9 @@ func ensureSQLiteIndexes(adapter thing.DBAdapter) error {
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_google_id_present ON users (google_id) WHERE google_id <> ''",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_threads_share_slug_present ON threads (share_slug) WHERE share_slug <> ''",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_attachments_public_id ON attachments (public_id)",
+		"CREATE TABLE IF NOT EXISTS thread_message_revisions (thread_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)",
+		"CREATE INDEX IF NOT EXISTS idx_thread_reader_position ON thread_messages (thread_id, position)",
+		"CREATE INDEX IF NOT EXISTS idx_thread_reader_provider_id ON threads (provider_thread_id, user_id)",
 	}
 	for _, statement := range statements {
 		if _, err := adapter.Exec(context.Background(), statement); err != nil {

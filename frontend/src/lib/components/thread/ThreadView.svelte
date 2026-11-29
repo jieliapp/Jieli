@@ -5,23 +5,27 @@
   import { groupThreadBlocks } from './work-groups';
   import MarkdownView from './MarkdownView.svelte';
   import WorkGroup from './WorkGroup.svelte';
-  import type { ThreadDetail } from '$lib/api/types';
+  import type { ThreadDetail, TranscriptEntry } from '$lib/api/types';
   import type { RenderUnit } from './normalize';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
 
   let {
     thread,
+    entries, expansion, footer,
     editableTitle = false,
     ontitlechange = undefined,
     titleAction = undefined
   }: {
     thread: ThreadDetail;
+    entries?: TranscriptEntry[];
+    expansion?: Snippet<[number, number, boolean]>;
+    footer?: Snippet;
     editableTitle?: boolean;
     ontitlechange?: (title: string) => Promise<void> | void;
     titleAction?: Snippet;
   } = $props();
 
-  const turns = $derived(normalizeMessages(thread));
+  const turns = $derived(normalizeMessages(thread, entries));
   const anchors = $derived(userAnchors(turns));
   const blocks = $derived(groupThreadBlocks(turns));
 
@@ -34,12 +38,22 @@
   let renderCount = $state(INITIAL_RENDER);
   const visibleBlocks = $derived(blocks.slice(0, renderCount));
 
+  let body: HTMLDivElement;
+  export async function contentHeight(target: number) {
+    await tick();
+    while (body.offsetHeight < target && renderCount < blocks.length) {
+      renderCount = Math.min(renderCount + 5, blocks.length);
+      await tick();
+    }
+    return body.offsetHeight;
+  }
+
   // Reset progressive-render state whenever the thread changes. Anchor ids are
   // reused across threads (turn-0, turn-1, ...), so the observed set and the
   // observer itself must be cleared or the new thread's anchors get skipped.
   $effect(() => {
     void thread.provider_thread_id;
-    renderCount = INITIAL_RENDER;
+    renderCount = expansion ? 1 : INITIAL_RENDER;
     scrollObserver?.disconnect();
     observedAnchors.clear();
   });
@@ -59,6 +73,14 @@
     const current = renderCount;
     const total = blocks.length;
     if (current >= total) return;
+    if (expansion) {
+      if (!sentinel) return;
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) renderCount = Math.min(current + 5, total);
+      }, { rootMargin: '100% 0px' });
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    }
     const handle = requestIdle(() => {
       renderCount = Math.min(current + RENDER_BATCH, total);
     });
@@ -66,6 +88,7 @@
   });
 
   let activeId = $state<string>('');
+  let sentinel = $state<HTMLDivElement>();
   let editingTitle = $state(false);
   let titleDraft = $state('');
   let titleBusy = $state(false);
@@ -284,6 +307,7 @@
       </div>
     </header>
 
+    <div bind:this={body} class="transcript-body">
     {#each visibleBlocks as block (block.id)}
       {#if block.kind === 'workGroup'}
         <WorkGroup units={block.units} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} />
@@ -308,7 +332,14 @@
           {:else}
             <div class="assistant">
               {#each turn.units as unit, ui (ui)}
-                {#if unit.kind === 'text'}
+                {#if unit.kind === 'deferred' && expansion}
+                  {@render expansion(unit.position, unit.size, !!unit.compressed)}
+                {:else if unit.kind === 'original'}
+                  {#if unit.tools.length}
+                    <WorkGroup units={unit.tools} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} />
+                  {/if}
+                  <pre class="original-message">{JSON.stringify(unit.message, null, 2)}</pre>
+                {:else if unit.kind === 'text'}
                   <MarkdownView source={unit.text} codeComments />
                 {:else if unit.kind === 'image'}
                   <button class="attach-button" type="button" onclick={() => (previewImage = unit.url)} aria-label="Open attachment preview">
@@ -321,6 +352,9 @@
         </div>
       {/if}
     {/each}
+    </div>
+    {#if expansion && renderCount < blocks.length}<div bind:this={sentinel}></div>{/if}
+    {#if footer && renderCount >= blocks.length}{@render footer()}{/if}
   </article>
 
   {#if showScrollBottom}
@@ -489,6 +523,8 @@
     max-width: 840px;
     margin: 0 auto;
   }
+
+  .original-message { max-height: 65vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .scroll-bottom {
     position: fixed;

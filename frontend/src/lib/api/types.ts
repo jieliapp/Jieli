@@ -118,6 +118,18 @@ export interface ThreadOwner {
   avatar_url?: string;
 }
 
+export type TranscriptEntry = { position: number } & (
+  | { message: ThreadMessage; size?: never; expanded?: boolean }
+  | { size: number; compressed?: boolean; message?: never }
+);
+
+export interface TranscriptPage {
+  thread?: ThreadDetail;
+  entries: TranscriptEntry[];
+  revision: string;
+  next_after: number | null;
+}
+
 export interface ThreadDetail extends ThreadSummary {
   data_json?: unknown;
   owner?: ThreadOwner;
