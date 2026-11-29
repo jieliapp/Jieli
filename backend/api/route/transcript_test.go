@@ -153,10 +153,12 @@ func TestTranscriptPageBudgetAppliesAfterJSONEscaping(t *testing.T) {
 			Before  int `json:"prev_before"`
 		}
 	}
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest("GET", "/web/api/threads/T-budget/messages?before=20&revision="+url.QueryEscape(page.Data.Revision), nil))
-	if err := json.Unmarshal(rec.Body.Bytes(), &reverse); err != nil || rec.Code != 200 || len(reverse.Data.Entries) != 2 || reverse.Data.Entries[0].Position != 9 || reverse.Data.Entries[1].Position != 17 || reverse.Data.Before != 9 {
-		t.Fatalf("wrong byte-limited reverse page: %+v (%v)", reverse, err)
+	for _, cursor := range []string{"20", "end"} {
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("GET", "/web/api/threads/T-budget/messages?before="+cursor+"&revision="+url.QueryEscape(page.Data.Revision), nil))
+		if err := json.Unmarshal(rec.Body.Bytes(), &reverse); err != nil || rec.Code != 200 || rec.Body.Len() > 1<<20 || len(reverse.Data.Entries) != 2 || reverse.Data.Entries[0].Position != 9 || reverse.Data.Entries[1].Position != 17 || reverse.Data.Before != 9 {
+			t.Fatalf("wrong byte-limited reverse page before %s: %+v (%v)", cursor, reverse, err)
+		}
 	}
 }
 
@@ -226,13 +228,16 @@ func TestPagedTranscriptPreservesSparseOversizeMessagesAndAccess(t *testing.T) {
 		position      int
 		before, after bool
 	}{
-		{"from=9", 9, true, false}, {"before=9", 4, true, true}, {"before=4", 0, false, true}, {"after=0", 4, true, true},
+		{"before=end", 9, true, false}, {"from=9", 9, true, false}, {"before=9", 4, true, true}, {"before=4", 0, false, true}, {"after=0", 4, true, true},
 	} {
 		if err := json.Unmarshal(get("share/sample/messages?limit=1&"+step.cursor+"&"+rev, 200), &window); err != nil || len(window.Entries) != 1 || window.Entries[0].Position != step.position || (window.Before != nil) != step.before || (window.After != nil) != step.after {
 			t.Fatalf("discontinuous window at %s: %+v", step.cursor, window)
 		}
 	}
 	get("share/sample/messages?before=4&after=0&"+rev, 400)
+	get("share/sample/messages?before=end&from=0&"+rev, 400)
+	get("share/sample/messages?before=end", 400)
+	get("share/sample/messages?before=end&revision=stale", 409)
 	continuation := "share/sample/messages?after=4&" + rev
 	expansion := "share/sample/messages/4?" + rev
 	page.Thread = nil
@@ -253,6 +258,7 @@ func TestPagedTranscriptPreservesSparseOversizeMessagesAndAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	get(continuation, 404)
+	get("share/sample/messages?before=end&"+rev, 404)
 	get("share/sample/messages?before=4&"+rev, 404)
 	get("share/sample/messages?from=4&"+rev, 404)
 	get("share/sample/messages/prompts?"+rev, 404)

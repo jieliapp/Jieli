@@ -30,8 +30,16 @@ func registerTranscriptReader(api *gin.RouterGroup, cfg Config) {
 			if !c.Request.URL.Query().Has(key) {
 				continue
 			}
+			if request.Revision == "" || request.After >= 0 || request.Before != nil || request.From != nil || request.Tail || request.Prompts || c.Param("position") != "" {
+				bad()
+				return
+			}
+			if key == "before" && c.Query(key) == "end" {
+				request.Tail = true
+				continue
+			}
 			cursor, err := strconv.Atoi(c.Query(key))
-			if err != nil || cursor < 0 || request.Revision == "" || request.After >= 0 || request.Before != nil || request.From != nil || request.Prompts || c.Param("position") != "" {
+			if err != nil || cursor < 0 {
 				bad()
 				return
 			}

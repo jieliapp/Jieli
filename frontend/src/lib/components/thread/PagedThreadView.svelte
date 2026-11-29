@@ -17,6 +17,7 @@
   let navigation = $state.raw<UserAnchor[]>([]);
   const lifetime = new AbortController();
   let reader = new AbortController();
+  let pendingEnd = $state(false);
   let busy = $state(false);
   let retry = $state<(() => void) | null>(null);
   let indexFailed = $state(false);
@@ -67,28 +68,31 @@
     finally { if (!signal.aborted) busy = false; }
   }
 
-  async function navigate(id: string) {
-    if (stopped) return;
+  async function navigate(id?: string) {
+    if (stopped || (id === undefined && pendingEnd)) return;
+    pendingEnd = id === undefined;
     scrollIntent = 0;
     reader.abort();
     reader = new AbortController();
     const {signal} = reader;
-    const position = Number(id.slice(5));
+    const position = id === undefined ? undefined : Number(id.slice(5));
     busy = true;
     retry = null;
     try {
-      if (!entries.some((entry) => entry.position === position)) {
-        const page = await threadsApi.window(resource, {from: position}, first.revision, signal);
+      if (position === undefined ? after !== null : !entries.some((entry) => entry.position === position)) {
+        const page = await threadsApi.window(resource, position === undefined ? {before: 'end'} : {from: position}, first.revision, signal);
         if (signal.aborted) return;
         entries = page.entries;
         before = page.prev_before;
         after = page.next_after;
-        view.resetWindow(position);
-        await view.contentHeight(2 * window.innerHeight);
+        view.resetWindow(position ?? Infinity);
+        if (id !== undefined) await view.contentHeight(2 * window.innerHeight);
       }
-      if (!signal.aborted) await view.reveal(id);
+      if (signal.aborted) return;
+      if (id === undefined) await view.revealEnd(signal);
+      else await view.reveal(id);
     } catch (error) { if (!signal.aborted) failed(error, () => navigate(id)); }
-    finally { if (!signal.aborted) busy = false; }
+    finally { if (!signal.aborted) { busy = false; pendingEnd = false; } }
   }
 
   async function expand(position: number) {
@@ -153,7 +157,7 @@
   ontouchstart={(event) => { touchY = event.touches[0].clientY; }}
   ontouchmove={(event) => { const next = event.touches[0].clientY; intent(touchY - next, event.target); touchY = next; }} />
 
-<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} {editableTitle} {ontitlechange} {titleAction}>
+<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} onend={() => navigate()} hasMore={after !== null && !pendingEnd && !stopped && !retry} {editableTitle} {ontitlechange} {titleAction}>
   {#snippet expansion(position: number, size: number, compressed: boolean)}
     <button class="reader-action" disabled={busy || !!stopped} onclick={() => expand(position)}>
       {$t('detail.expandMessage')} ({(size / 1048576).toFixed(2)} MiB{compressed ? ' · zstd' : ''})

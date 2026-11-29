@@ -51,7 +51,7 @@ export const threadsApi = {
   page: (resource: string, after?: number, revision?: string, signal?: AbortSignal) =>
     api.get<TranscriptPage>(`${resource}/messages`, { after, revision }, signal),
 
-  window: (resource: string, cursor: {after: number} | {before: number} | {from: number}, revision: string, signal: AbortSignal) =>
+  window: (resource: string, cursor: {after: number} | {before: number | 'end'} | {from: number}, revision: string, signal: AbortSignal) =>
     api.get<TranscriptPage>(`${resource}/messages`, { ...cursor, revision }, signal),
 
   prompts: (resource: string, revision: string, signal: AbortSignal) =>

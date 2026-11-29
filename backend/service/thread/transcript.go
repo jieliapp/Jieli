@@ -24,6 +24,7 @@ type TranscriptRequest struct {
 	UserID    int64
 	After     int
 	Before    *int
+	Tail      bool
 	From      *int
 	Prompts   bool
 	Limit     int
@@ -116,7 +117,7 @@ func ReadTranscript(ctx context.Context, request TranscriptRequest) (any, error)
 			return nil, err
 		}
 		page.Revision = revision
-		if request.After < 0 && request.From == nil && request.Before == nil {
+		if request.After < 0 && request.From == nil && request.Before == nil && !request.Tail {
 			detail, err := transcriptMetadata(ctx, id)
 			if err != nil {
 				return nil, err
@@ -164,6 +165,9 @@ func transcriptMetadata(ctx context.Context, id int64) (Detail, error) {
 func readTranscriptPage(ctx context.Context, id int64, request TranscriptRequest) (transcriptPage, error) {
 	page := transcriptPage{Entries: []transcriptEntry{}}
 	comparison, order, cursor := ">", "ASC", request.After
+	if request.Tail {
+		order, cursor = "DESC", -1
+	}
 	if request.From != nil {
 		comparison, cursor = ">=", *request.From
 	}
@@ -229,7 +233,7 @@ func readTranscriptPage(ctx context.Context, id int64, request TranscriptRequest
 	if len(page.Entries) == 0 {
 		return page, nil
 	}
-	if request.Before != nil {
+	if request.Before != nil || request.Tail {
 		slices.Reverse(page.Entries)
 		if hasMore {
 			page.PrevBefore = &page.Entries[0].Position

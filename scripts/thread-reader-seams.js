@@ -58,6 +58,36 @@ async (page) => {
     await page.getByText('cross-page output', {exact: false}).last().waitFor();
     if (mobile) await client.send('Emulation.setTouchEmulationEnabled', {enabled: false});
     await client.detach();
+    await page.reload();
+    await page.locator('.msg').first().waitFor();
+    const jump = page.getByRole('button', {name: 'Scroll to latest message'});
+    const clickDownArrow = async () => {
+      await page.mouse.move(300, 450);
+      for (let attempt = 0; attempt < 6 && !await jump.isVisible(); attempt++) {
+        await page.mouse.wheel(0, 330);
+        await pause();
+      }
+      await jump.click({timeout: 3000});
+      await page.waitForFunction(() => {
+        const rect = document.querySelector('#turn-520')?.getBoundingClientRect();
+        return rect && rect.top >= 0 && rect.bottom <= window.innerHeight + 1;
+      }, undefined, {timeout: 3000});
+    };
+    await clickDownArrow();
+    assert(pages.join(',') === ',before=end', `jump did not seek directly to the tail: ${pages}`);
+    for (const first of [321, 221]) {
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      await pause();
+      await page.mouse.wheel(0, -1);
+      await page.locator(`#turn-${first}`).waitFor({state: 'attached'});
+    }
+    assert(await page.locator('.msg').evaluateAll((nodes) => {
+      const ids = nodes.map((node) => Number(node.id.slice(5)));
+      return ids[0] === 221 && ids.at(-1) === 520 && ids.every((id, index) => index === 0 || id === ids[index - 1] + (id === 401 ? 3 : 1));
+    }), 'gap or duplicate after paging up from the tail');
+    await clickDownArrow();
+    assert(pages.join(',') === ',before=end,before=421,before=321', `unexpected request after reaching the tail: ${pages}`);
+    pages.length = 0;
   }
   await page.goto(origin + '/web/share/compact');
   await page.waitForFunction(() => performance.getEntriesByType('resource').some((entry) => entry.name.includes('after=199')));
@@ -93,4 +123,21 @@ async (page) => {
   await page.waitForFunction(() => document.querySelectorAll('.item').length > 100);
   assert(await reading.count() === 1, 'lost the open tool item when merging work across pages');
   assert(Math.abs(top - await reading.evaluate((node) => node.getBoundingClientRect().top)) <= 3, 'open work item moved during prepend');
+
+  await page.goto(origin + '/web/share/tail-work');
+  await page.waitForFunction(() => performance.getEntriesByType('resource').some((entry) => entry.name.includes('after=199')));
+  await page.getByRole('button', {name: 'Scroll to latest message'}).click();
+  await page.locator('#turn-300').waitFor();
+  await group.click();
+  await oldItem.click();
+  await reading.waitFor();
+  await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+  await pause();
+  const oldTop = await reading.evaluate((node) => node.getBoundingClientRect().top);
+  await page.mouse.wheel(0, -1);
+  const tool = page.locator('.item-toggle').filter({hasText: 'sample'});
+  await tool.waitFor({timeout: 3000});
+  assert(await reading.count() === 1 && Math.abs(oldTop - await reading.evaluate((node) => node.getBoundingClientRect().top)) <= 3, 'loading earlier calls closed or moved the open tail item');
+  await tool.click();
+  await page.getByText('cross-page output', {exact: false}).last().waitFor();
 }

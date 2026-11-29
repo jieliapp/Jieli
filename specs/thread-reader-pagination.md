@@ -14,6 +14,7 @@ Scope: web thread and share readers. Keep existing detail, JSON and Markdown exp
 - B2: Jump directly to the selected position. The mounted window is contiguous in stored order, never a concatenation of disconnected ranges. Extend before/after exclusively and return rows in ascending order even for reverse reads, sparse positions and byte-limited pages.
 - B3: Loading above preserves the visible reading position. Absolute message identities and tool/result pairing survive page boundaries, including a result loaded before its call.
 - B4: Scroll intent near an edge loads that direction, including touch, keyboard and a viewport too short to scroll. No normal pagination button, duplicate in-flight request or stationary background drain; retry the failed operation explicitly. Latest navigation wins.
+- B5: The down arrow jumps to the end of the transcript, not the last prompt or downloaded page. Fetch at most one revision-bound tail page (`before=end`), or none if already at the tail. Continue upward using the returned `prev_before`.
 
 ## Reproduce
 
@@ -32,6 +33,7 @@ Run `npm --prefix frontend run build`, then `python3 scripts/thread-reader-fixtu
 | B2 | Desktop thread and narrow share readers issue exactly `from=500`, `before=500`, `before=400` after the initial page, without downloading intervening pages. Mounted messages are unique and ordered; HTTP tests cover sparse and byte-limited reverse pages. |
 | B3 | Chromium checks the same visible message stays within 3 CSS pixels after each prepend, the later-loaded call displays its earlier-loaded result, and an expanded work item retains its contents and position when older work joins its group. |
 | B4 | Browser checks use wheel, CDP touch and keyboard. Collapsed history stops at three batches until new input. Component tests also check same-cursor retry and a late response from a superseded jump. |
+| B5 | In Chromium the desktop thread and narrow share reader jump to message 521 with `before=end`, then request `before=421` and `before=321` on upward scroll. Clicking the arrow again makes no request. The collapsed-work fixture verifies that a later-loaded tool call picks up its tail-page result without closing or shifting the open item. SQLite/HTTP tests cover sparse positions, byte limits, revision changes and revoked access on the tail read. |
 
 After adding the rail, a loopback Chromium smoke run on 5,073 messages reached a visible message in 189 ms (desktop) and 599 ms (narrow share view); the short thread took 130 ms. Each made one body request and one independent index request. These are individual local observations, not production latency guarantees. The first index request for a historical thread still costs the sum of its compressed user/human messages to read and decode; subsequent requests read only the persisted previews. Sequential reading still re-normalizes the contiguous loaded window for tool pairing; a jump to an unloaded prompt replaces it rather than growing a disjoint window.
 

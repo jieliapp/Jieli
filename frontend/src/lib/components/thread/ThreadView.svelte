@@ -11,7 +11,7 @@
 
   let {
     thread,
-    entries, expansion, footer, navigation, onnavigate,
+    entries, expansion, footer, navigation, onnavigate, onend, hasMore = false,
     editableTitle = false,
     ontitlechange = undefined,
     titleAction = undefined
@@ -20,6 +20,8 @@
     entries?: TranscriptEntry[];
     navigation?: UserAnchor[];
     onnavigate?: (id: string) => void;
+    onend?: () => void;
+    hasMore?: boolean;
     expansion?: Snippet<[number, number, boolean]>;
     footer?: Snippet;
     editableTitle?: boolean;
@@ -151,15 +153,21 @@
     lastScrollY = currentY;
   }
 
-  function scrollToBottom() {
-    // Force the full thread to render first; otherwise we only scroll to the
-    // bottom of the currently-rendered slice and later batches leave us
-    // stranded mid-thread.
+  export async function revealEnd(signal?: AbortSignal) {
+    await tick();
+    if (signal?.aborted || !body?.isConnected) return;
     renderCount = blocks.length;
     showScrollBottom = false;
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
-    });
+    await tick();
+    if (signal?.aborted || !body?.isConnected) return;
+    if (signal) body.scrollIntoView({block: 'end', behavior: 'instant'});
+    else window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
+  }
+
+  function scrollToBottom() {
+    showScrollBottom = false;
+    if (onend) onend();
+    else void revealEnd();
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -384,7 +392,7 @@
     {#if footer && renderCount >= blocks.length}{@render footer()}{/if}
   </article>
 
-  {#if showScrollBottom}
+  {#if hasMore || showScrollBottom}
     <button
       class="scroll-bottom"
       type="button"
