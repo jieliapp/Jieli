@@ -36,6 +36,9 @@ def populate(database):
     result = {"role": "tool", "content": [{"type": "tool_result", "tool_use_id": "tool", "content": "cross-page output"}]}
     fixtures = {"large": [message] * 5073, "small": [{"role": "user", "content": "hello"}],
                 "compact": [thought] * 99 + [tool, result] + [thought] * 199 + [{"role": "assistant", "content": "giant " + "x" * 1100000}]}
+    fixtures["seams"] = [{"role": "user" if index % 100 == 0 else "assistant", "content": f"Message {index}"} for index in range(521)]
+    fixtures["seams"][399:401] = [tool, result]
+    fixtures["work-seam"] = [{"role": "user", "content": "First"}] + [thought] * 198 + [tool, result, {"role": "assistant", "content": [{"type": "thinking", "thinking": "Keep this item open"}]}] + [thought] * 98 + [{"role": "user", "content": "Last"}]
     with sqlite3.connect(database) as db:
         insert(db, "users", {"id": 1, "username": "reader"})
         compressed = {}

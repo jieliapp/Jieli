@@ -641,6 +641,7 @@ func hardDeleteThread(stored *model.Thread) error {
 		}
 		for _, statement := range []string{
 			"DELETE FROM thread_message_revisions WHERE thread_id = ?",
+			"DELETE FROM thread_prompt_indexes WHERE thread_id = ?",
 			"DELETE FROM thread_messages WHERE thread_id = ?",
 			"DELETE FROM thread_labels WHERE thread_id = ?",
 			"DELETE FROM thread_attachments WHERE thread_id = ?",

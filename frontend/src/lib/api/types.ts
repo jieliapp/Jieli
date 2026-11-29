@@ -128,6 +128,7 @@ export interface TranscriptPage {
   entries: TranscriptEntry[];
   revision: string;
   next_after: number | null;
+  prev_before: number | null;
 }
 
 export interface ThreadDetail extends ThreadSummary {

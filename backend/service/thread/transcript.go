@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/jieliapp/jieli/backend/model"
@@ -22,6 +23,9 @@ type TranscriptRequest struct {
 	ShareSlug string
 	UserID    int64
 	After     int
+	Before    *int
+	From      *int
+	Prompts   bool
 	Limit     int
 	Revision  string
 	Position  *int
@@ -35,10 +39,11 @@ type transcriptEntry struct {
 }
 
 type transcriptPage struct {
-	Thread    *Detail           `json:"thread,omitempty"`
-	Entries   []transcriptEntry `json:"entries"`
-	Revision  string            `json:"revision"`
-	NextAfter *int              `json:"next_after"`
+	Thread     *Detail           `json:"thread,omitempty"`
+	Entries    []transcriptEntry `json:"entries"`
+	Revision   string            `json:"revision"`
+	NextAfter  *int              `json:"next_after"`
+	PrevBefore *int              `json:"prev_before"`
 }
 
 func (request TranscriptRequest) resolve(ctx context.Context) (int64, string, error) {
@@ -84,7 +89,12 @@ func ReadTranscript(ctx context.Context, request TranscriptRequest) (any, error)
 		return nil, ErrTranscriptChanged
 	}
 	var result any
-	if request.Position != nil {
+	if request.Prompts {
+		result, err = readPromptIndex(ctx, id, revision)
+		if err != nil {
+			return nil, err
+		}
+	} else if request.Position != nil {
 		var blob []byte
 		err = model.ThreadDB.DB().QueryRowContext(ctx, `SELECT raw_zstd FROM thread_messages WHERE thread_id=? AND position=? AND deleted=0`, id, *request.Position).Scan(&blob)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -101,12 +111,12 @@ func ReadTranscript(ctx context.Context, request TranscriptRequest) (any, error)
 			result = json.RawMessage(raw)
 		}
 	} else {
-		page, err := readTranscriptPage(ctx, id, request.After, request.Limit)
+		page, err := readTranscriptPage(ctx, id, request)
 		if err != nil {
 			return nil, err
 		}
 		page.Revision = revision
-		if request.After < 0 {
+		if request.After < 0 && request.From == nil && request.Before == nil {
 			detail, err := transcriptMetadata(ctx, id)
 			if err != nil {
 				return nil, err
@@ -151,17 +161,26 @@ func transcriptMetadata(ctx context.Context, id int64) (Detail, error) {
 	return detailWithPayload(&stored, labels, threadMessagePayload{Messages: json.RawMessage(`[]`), Stats: stats}), nil
 }
 
-func readTranscriptPage(ctx context.Context, id int64, after, limit int) (transcriptPage, error) {
+func readTranscriptPage(ctx context.Context, id int64, request TranscriptRequest) (transcriptPage, error) {
 	page := transcriptPage{Entries: []transcriptEntry{}}
-	rows, err := model.ThreadDB.DB().QueryContext(ctx, `SELECT position, length(raw_zstd), CASE WHEN length(raw_zstd)<=? THEN raw_zstd END FROM thread_messages WHERE thread_id=? AND position>? AND deleted=0 ORDER BY position LIMIT ?`, transcriptByteLimit+4096, id, after, limit+1)
+	comparison, order, cursor := ">", "ASC", request.After
+	if request.From != nil {
+		comparison, cursor = ">=", *request.From
+	}
+	if request.Before != nil {
+		comparison, order, cursor = "<", "DESC", *request.Before
+	}
+	db := model.ThreadDB.DB()
+	rows, err := db.QueryContext(ctx, `SELECT position, length(raw_zstd), CASE WHEN length(raw_zstd)<=? THEN raw_zstd END FROM thread_messages WHERE thread_id=? AND position`+comparison+`? AND deleted=0 ORDER BY position `+order+` LIMIT ?`, transcriptByteLimit+4096, id, cursor, request.Limit+1)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	used := 0
+	hasMore := false
 	for rows.Next() {
-		if len(page.Entries) == limit {
-			page.NextAfter = &page.Entries[len(page.Entries)-1].Position
+		if len(page.Entries) == request.Limit {
+			hasMore = true
 			break
 		}
 		var entry transcriptEntry
@@ -195,11 +214,43 @@ func readTranscriptPage(ctx context.Context, id int64, after, limit int) (transc
 		}
 		cost := len(entry.Message) + 64
 		if len(page.Entries) > 0 && used+cost > transcriptByteLimit {
-			page.NextAfter = &page.Entries[len(page.Entries)-1].Position
+			hasMore = true
 			break
 		}
 		page.Entries = append(page.Entries, entry)
 		used += cost
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return page, err
+	}
+	if err := rows.Close(); err != nil {
+		return page, err
+	}
+	if len(page.Entries) == 0 {
+		return page, nil
+	}
+	if request.Before != nil {
+		slices.Reverse(page.Entries)
+		if hasMore {
+			page.PrevBefore = &page.Entries[0].Position
+		}
+	} else if hasMore {
+		page.NextAfter = &page.Entries[len(page.Entries)-1].Position
+	}
+	if cursor >= 0 {
+		position, opposite := &page.Entries[0].Position, "<"
+		if request.Before != nil {
+			position, opposite = &page.Entries[len(page.Entries)-1].Position, ">"
+		}
+		var exists bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM thread_messages WHERE thread_id=? AND deleted=0 AND position`+opposite+`?)`, id, *position).Scan(&exists); err != nil {
+			return page, err
+		}
+		if exists && request.Before != nil {
+			page.NextAfter = position
+		} else if exists {
+			page.PrevBefore = position
+		}
+	}
+	return page, nil
 }

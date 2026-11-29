@@ -6,7 +6,7 @@ import ThreadPage from '../routes/threads/[id]/+page.svelte';
 import type { ThreadDetail } from '../lib/api/types';
 
 const apiMocks = vi.hoisted(() => ({
-  page: vi.fn()
+  page: vi.fn(), window: vi.fn(), prompts: vi.fn().mockResolvedValue([])
 }));
 
 // @ts-expect-error Vitest resolves `svelte` to the server entry; page onMount needs the client runtime.
@@ -23,7 +23,7 @@ vi.mock('$app/stores', () => ({
 
 vi.mock('$lib/api/threads', () => ({
   threadsApi: {
-    page: apiMocks.page
+    ...apiMocks
   }
 }));
 
@@ -52,6 +52,7 @@ describe('thread detail browser title', () => {
       'IntersectionObserver',
       class {
         observe() {}
+        unobserve() {}
         disconnect() {}
       }
     );
@@ -61,6 +62,8 @@ describe('thread detail browser title', () => {
     document.body.innerHTML = '';
     document.title = '';
     apiMocks.page.mockReset();
+    apiMocks.window.mockReset();
+    apiMocks.prompts.mockReset().mockResolvedValue([]);
     vi.unstubAllGlobals();
   });
 
@@ -83,19 +86,40 @@ describe('thread detail browser title', () => {
       next_after: last ? null : start,
       revision: 'first'
     });
-    apiMocks.page.mockResolvedValueOnce(page(0, false)).mockResolvedValueOnce(page(1, false))
+    apiMocks.page.mockResolvedValueOnce(page(0, false));
+    apiMocks.window.mockResolvedValueOnce(page(1, false))
       .mockResolvedValueOnce(page(2, false)).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page(3, true));
     const component = mount(ThreadPage, { target: document.body });
     const button = (text: string) => [...document.querySelectorAll('button')].find((element) => element.textContent?.trim() === text);
     try {
-      await vi.waitFor(() => expect(button('Load more messages')?.disabled).toBe(false));
-      expect(apiMocks.page).toHaveBeenCalledTimes(3);
-      button('Load more messages')?.click();
+      await vi.waitFor(() => expect(document.body.textContent).toContain('batch 2'));
+      expect(apiMocks.window).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new WheelEvent('wheel', {deltaY: 100}));
       await vi.waitFor(() => expect(button('Retry')).toBeDefined());
       button('Retry')?.click();
       await vi.waitFor(() => expect(document.body.textContent).toContain('batch 3'));
-      expect(apiMocks.page.mock.calls.slice(-2).map((call) => call[1])).toEqual([2, 2]);
+      expect(apiMocks.window.mock.calls.slice(-2).map((call) => call[1])).toEqual([{after: 2}, {after: 2}]);
       expect(button('Load more messages')).toBeUndefined();
+    } finally { unmount(component); }
+  });
+
+  it('ignores a slow first jump after the user has selected another question', async () => {
+    const batch = (position: number) => ({entries: [{position, message: {role: 'user', content: `Message ${position}`}}], revision: 'same', prev_before: position || null, next_after: null});
+    apiMocks.page.mockResolvedValue({...batch(0), thread: makeThread()});
+    apiMocks.prompts.mockResolvedValue([0, 300, 700].map((position) => ({position, preview: `Question ${position}`})));
+    let release!: (value: ReturnType<typeof batch>) => void;
+    apiMocks.window.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; })).mockResolvedValueOnce(batch(700));
+    const component = mount(ThreadPage, {target: document.body});
+    try {
+      await vi.waitFor(() => expect(document.querySelectorAll('.bar-item')).toHaveLength(3));
+      const bars = document.querySelectorAll<HTMLButtonElement>('.bar-item');
+      bars[1].click();
+      bars[2].click();
+      await vi.waitFor(() => expect(document.querySelector('#turn-700')).not.toBeNull());
+      release(batch(300));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect([...document.querySelectorAll('.msg')].map((node) => node.id)).toEqual(['turn-700']);
+      expect(apiMocks.window.mock.calls.map((call) => call[1])).toEqual([{from: 300}, {from: 700}]);
     } finally { unmount(component); }
   });
 });

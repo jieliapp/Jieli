@@ -135,8 +135,9 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
 
   messages.forEach((raw, i) => {
     const entry = entries?.[i];
+    const id = `turn-${entry?.position ?? i}`;
     if (!raw) {
-      if (entry?.size !== undefined) turns.push({ id: `turn-${i}`, role: 'assistant', userIndex: -1,
+      if (entry?.size !== undefined) turns.push({ id, role: 'assistant', userIndex: -1,
         units: [{ kind: 'deferred', position: entry.position, size: entry.size, compressed: entry.compressed }] });
       return;
     }
@@ -179,7 +180,7 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
 
     if (entry?.message && entry.expanded) {
       const tools = units.filter((unit): unit is Extract<RenderUnit, { kind: 'tool' }> => unit.kind === 'tool');
-      turns.push({ id: `turn-${i}`, role: 'assistant', userIndex: -1, units: [{ kind: 'original', message: raw, tools }] });
+      turns.push({ id, role: 'assistant', userIndex: -1, units: [{ kind: 'original', message: raw, tools }] });
       return;
     }
     if (units.length === 0) return;
@@ -188,7 +189,7 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
       role === 'user' && units.some((u) => u.kind === 'text' || u.kind === 'image');
     const userIndex = isQuestion ? userCount++ : -1;
 
-    turns.push({ id: `turn-${i}`, role, userIndex, units });
+    turns.push({ id, role, userIndex, units });
   });
 
   return turns;

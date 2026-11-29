@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jieliapp/jieli/backend/api/middleware"
@@ -20,13 +21,28 @@ func registerTranscriptReader(api *gin.RouterGroup, cfg Config) {
 			}
 		}
 		bad := func() { c.JSON(http.StatusBadRequest, common.Response{Message: "invalid transcript cursor or limit"}) }
-		if value, ok := c.GetQuery("after"); ok {
-			after, err := strconv.Atoi(value)
-			if err != nil || after < 0 || request.Revision == "" {
+		request.Prompts = strings.HasSuffix(c.FullPath(), "/prompts")
+		if request.Prompts && request.Revision == "" {
+			bad()
+			return
+		}
+		for _, key := range []string{"after", "before", "from"} {
+			if !c.Request.URL.Query().Has(key) {
+				continue
+			}
+			cursor, err := strconv.Atoi(c.Query(key))
+			if err != nil || cursor < 0 || request.Revision == "" || request.After >= 0 || request.Before != nil || request.From != nil || request.Prompts || c.Param("position") != "" {
 				bad()
 				return
 			}
-			request.After = after
+			switch key {
+			case "after":
+				request.After = cursor
+			case "before":
+				request.Before = &cursor
+			case "from":
+				request.From = &cursor
+			}
 		}
 		if value, ok := c.GetQuery("limit"); ok {
 			limit, err := strconv.Atoi(value)
@@ -60,6 +76,7 @@ func registerTranscriptReader(api *gin.RouterGroup, cfg Config) {
 	}
 	for _, path := range []string{"/threads/:id/messages", "/share/:slug/messages"} {
 		api.GET(path, read)
+		api.GET(path+"/prompts", read)
 		api.GET(path+"/:position", read)
 	}
 }

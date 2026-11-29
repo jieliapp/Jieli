@@ -64,7 +64,7 @@ function visibleUnits(units: RenderUnit[]): RenderUnit[] {
 }
 
 /** Merge adjacent assistant work across message boundaries without reordering visible content. */
-export function groupThreadBlocks(turns: Turn[]): ThreadBlock[] {
+export function groupThreadBlocks(turns: Turn[], windowOrigin = 0): ThreadBlock[] {
   const blocks: ThreadBlock[] = [];
   let pending: WorkUnit[] = [];
   let pendingID: string | null = null;
@@ -88,6 +88,7 @@ export function groupThreadBlocks(turns: Turn[]): ThreadBlock[] {
   }
 
   for (const turn of turns) {
+    contentID = 0;
     const units = visibleUnits(turn.units);
     if (units.length === 0) continue;
 
@@ -97,11 +98,11 @@ export function groupThreadBlocks(turns: Turn[]): ThreadBlock[] {
     }
 
     let content: RenderUnit[] = [];
-    for (const unit of units) {
+    for (const [index, unit] of units.entries()) {
       if (isWorkUnit(unit)) {
         pushTurn(turn, content);
         content = [];
-        pendingID ??= `work-${blocks.length}`;
+        if (pendingID === null || Number(turn.id.slice(5)) < windowOrigin) pendingID = `${turn.id}-work-${index}`;
         pending.push(unit);
       } else {
         flushWork();

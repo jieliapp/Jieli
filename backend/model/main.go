@@ -137,6 +137,8 @@ func ensureSQLiteIndexes(adapter thing.DBAdapter) error {
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_threads_share_slug_present ON threads (share_slug) WHERE share_slug <> ''",
 		"CREATE UNIQUE INDEX IF NOT EXISTS uniq_attachments_public_id ON attachments (public_id)",
 		"CREATE TABLE IF NOT EXISTS thread_message_revisions (thread_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS thread_prompt_indexes (thread_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, prompts TEXT NOT NULL)",
+		"CREATE INDEX IF NOT EXISTS idx_thread_prompt_candidates ON thread_messages (thread_id, position) WHERE deleted=0 AND lower(role) IN ('user','human')",
 		"CREATE INDEX IF NOT EXISTS idx_thread_reader_position ON thread_messages (thread_id, position)",
 		"CREATE INDEX IF NOT EXISTS idx_thread_reader_provider_id ON threads (provider_thread_id, user_id)",
 	}
