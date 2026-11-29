@@ -40,8 +40,6 @@ cd Jieli
 
 安装 Agent 对应的 [Jieli 插件](https://github.com/jieliapp/plugins)，将对话实时同步到自己的实例。
 
-Google Antigravity 用户可参照 [Antigravity 插件安装说明](https://github.com/jieliapp/jieli-plugins/tree/main/plugins/antigravity)，通过 `agy` 安装插件并启用自动同步。
-
 同步历史的 Claude Code、Codex 会话（需 Node.js 20+）：
 
 ```sh
