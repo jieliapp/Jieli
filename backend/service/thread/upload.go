@@ -1014,7 +1014,7 @@ func replaceMessages(userID int64, threadID int64, messages []storedMessage) err
 	// land on positions with no existing row and removed rows are all tail
 	// positions (>= len(messages)), so neither batch collides on the
 	// (thread_id, position) unique index.
-	if err := writeThreadMessageChanges(threadID, changedRows, removedRows); err != nil {
+	if err := writeThreadMessageChanges(threadID, changedRows, removedRows, messages); err != nil {
 		return err
 	}
 	if err := addThreadAttachments(userID, threadID, newMessages); err != nil {
@@ -1023,11 +1023,21 @@ func replaceMessages(userID int64, threadID int64, messages []storedMessage) err
 	return nil
 }
 
-func writeThreadMessageChanges(threadID int64, changedRows []*model.ThreadMessage, removedRows []*model.ThreadMessage) error {
+func writeThreadMessageChanges(threadID int64, changedRows []*model.ThreadMessage, removedRows []*model.ThreadMessage, messages []storedMessage) error {
 	if len(changedRows) == 0 && len(removedRows) == 0 {
 		return nil
 	}
-	err := thing.Transaction(context.Background(), func(tx *thing.TxSession) error {
+	prompts := []promptAnchor{}
+	for position, message := range messages {
+		if strings.EqualFold(message.Role, "user") || strings.EqualFold(message.Role, "human") {
+			prompts = appendPrompt(prompts, position, message.Content)
+		}
+	}
+	encoded, err := json.Marshal(prompts)
+	if err != nil {
+		return err
+	}
+	err = thing.Transaction(context.Background(), func(tx *thing.TxSession) error {
 		now := time.Now().UTC()
 		for _, row := range changedRows {
 			if row.ID == 0 {
@@ -1056,7 +1066,11 @@ func writeThreadMessageChanges(threadID int64, changedRows []*model.ThreadMessag
 			}
 		}
 		tx.Touch("thread_messages")
-		return nil
+		if _, err := tx.Exec(`INSERT INTO thread_message_revisions(thread_id,revision) VALUES (?,1) ON CONFLICT(thread_id) DO UPDATE SET revision=revision+1`, threadID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO thread_prompt_indexes(thread_id,revision,prompts) SELECT thread_id,revision,? FROM thread_message_revisions WHERE thread_id=? ON CONFLICT(thread_id) DO UPDATE SET revision=excluded.revision,prompts=excluded.prompts`, string(encoded), threadID)
+		return err
 	})
 	if err != nil {
 		return err

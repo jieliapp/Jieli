@@ -58,7 +58,7 @@ describe('thread work grouping', () => {
     expect(groupThreadBlocks(turns)).toEqual([
       {
         kind: 'workGroup',
-        id: 'work-0',
+        id: 'turn-0-work-0',
         units: [
           { kind: 'tool', name: 'Read', input: { path: 'a.ts' } },
           { kind: 'tool', name: 'Bash', input: { cmd: 'npm test' } }
@@ -109,7 +109,7 @@ describe('thread work grouping', () => {
       },
       {
         kind: 'workGroup',
-        id: 'work-1',
+        id: 'turn-0-work-1',
         units: [
           { kind: 'tool', name: 'Bash', input: { cmd: 'git status' } },
           { kind: 'tool', name: 'Bash', input: { cmd: 'git diff' } },
@@ -118,7 +118,7 @@ describe('thread work grouping', () => {
       },
       {
         kind: 'turn',
-        id: 'turn-2-content-1',
+        id: 'turn-2-content-0',
         turn: {
           id: 'turn-2',
           role: 'assistant',

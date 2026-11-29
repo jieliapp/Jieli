@@ -5,7 +5,7 @@
   import { formatToolOutputBlock } from './tool-output-format';
   import type { WorkUnit } from './work-groups';
 
-  let { units, bodyFor }: { units: WorkUnit[]; bodyFor: (unit: WorkUnit) => string } = $props();
+  let { units, bodyFor, keyFromEnd = false }: { units: WorkUnit[]; bodyFor: (unit: WorkUnit) => string; keyFromEnd?: boolean } = $props();
 
   let open = $state(false);
   let openItems = $state(new Set<number>());
@@ -208,7 +208,8 @@
 
   {#if open}
     <div class="items">
-      {#each units as unit, index (index)}
+      {#each units as unit, index (keyFromEnd ? units.length - index : index)}
+        {@const itemKey = keyFromEnd ? units.length - index : index}
         {@const expandable = isExpandable(unit)}
         <section class="item">
           <button
@@ -216,12 +217,12 @@
             class:command-item={isCommandLabel(unit)}
             class:static-item={!expandable}
             onclick={() => {
-              if (expandable) toggleItem(index);
+              if (expandable) toggleItem(itemKey);
             }}
-            aria-expanded={expandable ? openItems.has(index) : undefined}
+            aria-expanded={expandable ? openItems.has(itemKey) : undefined}
           >
             {#if expandable}
-              <span class="item-chev" class:open={openItems.has(index)}>›</span>
+              <span class="item-chev" class:open={openItems.has(itemKey)}>›</span>
             {/if}
             {#if isCommandLabel(unit)}
               <span class="command-prompt" class:failure={commandFailed(unit)}>$</span>
@@ -230,7 +231,7 @@
               <span class="item-label">{unitLabel(unit)}</span>
             {/if}
           </button>
-          {#if expandable && openItems.has(index)}
+          {#if expandable && openItems.has(itemKey)}
             {@const edit = editFileInfo(unit)}
             {#if edit || unit.kind === 'thinking' || (unit.kind === 'tool' && isBashTool(unit) && unit.output) || (unit.kind === 'tool' && !isBashTool(unit)) || unit.kind !== 'tool'}
               <div class="item-body" class:command-body={isCommandLabel(unit)}>

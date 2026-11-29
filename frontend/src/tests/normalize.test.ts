@@ -24,6 +24,20 @@ function makeThread(messages: unknown[]): ThreadDetail {
 }
 
 describe('normalizeMessages', () => {
+  it('keeps the selected prompt anchored when a previous page reconnects a tool call with its result', () => {
+    const thread = makeThread([{role:'assistant', content:[{type:'tool_use', id:'job'}]}, {role:'tool',content:[{type:'tool_result',tool_use_id:'job',content:'done'}]}, {role:'user',content:'selected'}]);
+    const entries = thread.messages.map((message, index) => ({position: [17, 24, 31][index], message}));
+    for (const window of [entries.slice(1), entries]) expect(userAnchors(normalizeMessages(thread, window))[0].id).toBe('turn-31');
+    expect(normalizeMessages(thread, entries)[0].units[0]).toMatchObject({kind:'tool', output:'done'});
+  });
+  it('attaches an already-loaded tool result when the original oversized call is expanded', () => {
+    const thread = makeThread([
+      {role: 'assistant', content: [{type: 'tool_use', id: 'big', name: 'Read'}]},
+      {role: 'tool', content: [{type: 'tool_result', tool_use_id: 'big', content: 'paired result'}]}
+    ]);
+    const turns = normalizeMessages(thread, thread.messages.map((message, position) => ({position, message, expanded: position === 0})));
+    expect(turns[0].units).toMatchObject([{kind:'original', tools:[{kind:'tool', name:'Read', output:'paired result'}]}]);
+  });
   it('maps roles and assigns stable anchor ids', () => {
     const turns = normalizeMessages(
       makeThread([

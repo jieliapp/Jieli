@@ -1,37 +1,45 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { t } from '$lib/stores/locale';
   import { session } from '$lib/stores/session';
   import { threadsApi } from '$lib/api/threads';
   import { ApiError } from '$lib/api/client';
-  import type { ThreadDetail } from '$lib/api/types';
-  import ThreadView from '$lib/components/thread/ThreadView.svelte';
+  import type { ThreadDetail, TranscriptPage } from '$lib/api/types';
+  import PagedThreadView from '$lib/components/thread/PagedThreadView.svelte';
   import ThreadSidebar from '$lib/components/thread/ThreadSidebar.svelte';
   import ErrorState from '$lib/components/layout/ErrorState.svelte';
   import Spinner from '$lib/components/ui/Spinner.svelte';
   import Button from '$lib/components/ui/Button.svelte';
 
   let thread = $state<ThreadDetail | null>(null);
+  let first = $state.raw<TranscriptPage>();
+  let attempt = $state(0);
+  const resource = $derived(`/threads/${encodeURIComponent($page.params.id ?? '')}`);
   let loading = $state(true);
   let status = $state<'ok' | 'notfound' | 'unauthorized' | 'error'>('ok');
   const canEdit = $derived(Boolean(thread && $session.user && thread.owner?.username === $session.user.username));
 
-  async function load() {
-    if (($page.params.id ?? '').endsWith('.md') || ($page.params.id ?? '').endsWith('.json')) {
-      location.href = `/threads/${$page.params.id}`;
+  async function load(path: string, signal: AbortSignal) {
+    if (path.endsWith('.md') || path.endsWith('.json')) {
+      location.href = path;
       return;
     }
     loading = true;
+    thread = null;
     status = 'ok';
     try {
-      thread = await threadsApi.detail($page.params.id ?? '');
+      const result = await threadsApi.page(path, undefined, undefined, signal);
+      if (signal.aborted) return;
+      if (!result.thread) throw new Error('Missing thread metadata');
+      first = result;
+      thread = result.thread;
     } catch (err) {
+      if (signal.aborted) return;
       if (err instanceof ApiError && err.status === 404) status = 'notfound';
       else if (err instanceof ApiError && err.status === 401) status = 'unauthorized';
       else status = 'error';
     } finally {
-      loading = false;
+      if (!signal.aborted) loading = false;
     }
   }
 
@@ -43,7 +51,12 @@
     thread = { ...thread, title: updated.title };
   }
 
-  onMount(load);
+  $effect(() => {
+    void attempt;
+    const controller = new AbortController();
+    void load(resource, controller.signal);
+    return () => controller.abort();
+  });
 </script>
 
 <svelte:head>
@@ -63,15 +76,15 @@
   {:else if status === 'error'}
     <div class="state">
       <p class="muted">{$t('common.error')}</p>
-      <Button variant="secondary" onclick={load}>{$t('common.retry')}</Button>
+      <Button variant="secondary" onclick={() => attempt++}>{$t('common.retry')}</Button>
     </div>
-  {:else if thread}
+  {:else if thread && first}
     <div class="detail-grid">
-      <ThreadView {thread} editableTitle={canEdit} ontitlechange={saveTitle}>
+      <PagedThreadView {thread} {first} {resource} editableTitle={canEdit} ontitlechange={saveTitle}>
         {#snippet titleAction()}
           <ThreadSidebar thread={thread as ThreadDetail} readonly={!canEdit} onchange={(next) => (thread = next)} mobile />
         {/snippet}
-      </ThreadView>
+      </PagedThreadView>
       <ThreadSidebar bind:thread readonly={!canEdit} />
     </div>
   {/if}

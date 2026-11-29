@@ -649,6 +649,8 @@ func hardDeleteThread(stored *model.Thread) error {
 			return err
 		}
 		for _, statement := range []string{
+			"DELETE FROM thread_message_revisions WHERE thread_id = ?",
+			"DELETE FROM thread_prompt_indexes WHERE thread_id = ?",
 			"DELETE FROM thread_messages WHERE thread_id = ?",
 			"DELETE FROM thread_labels WHERE thread_id = ?",
 			"DELETE FROM thread_attachments WHERE thread_id = ?",
@@ -1133,6 +1135,10 @@ func newShareSlug() string {
 
 func detailForThread(stored *model.Thread, labels []string) Detail {
 	payload, _ := threadMessagePayloadForThread(stored)
+	return detailWithPayload(stored, labels, payload)
+}
+
+func detailWithPayload(stored *model.Thread, labels []string, payload threadMessagePayload) Detail {
 	stats := payload.Stats
 	if isZeroChangeStats(stats) {
 		stats = changeStatsForStoredThread(stored, nil)

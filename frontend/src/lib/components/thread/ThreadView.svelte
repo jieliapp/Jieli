@@ -5,25 +5,35 @@
   import { groupThreadBlocks } from './work-groups';
   import MarkdownView from './MarkdownView.svelte';
   import WorkGroup from './WorkGroup.svelte';
-  import type { ThreadDetail } from '$lib/api/types';
-  import type { RenderUnit } from './normalize';
-  import { onMount, type Snippet } from 'svelte';
+  import type { ThreadDetail, TranscriptEntry } from '$lib/api/types';
+  import type { RenderUnit, UserAnchor } from './normalize';
+  import { onMount, tick, type Snippet } from 'svelte';
 
   let {
     thread,
+    entries, expansion, footer, navigation, onnavigate, onend, hasMore = false,
     editableTitle = false,
     ontitlechange = undefined,
     titleAction = undefined
   }: {
     thread: ThreadDetail;
+    entries?: TranscriptEntry[];
+    navigation?: UserAnchor[];
+    onnavigate?: (id: string) => void;
+    onend?: () => void;
+    hasMore?: boolean;
+    expansion?: Snippet<[number, number, boolean]>;
+    footer?: Snippet;
     editableTitle?: boolean;
     ontitlechange?: (title: string) => Promise<void> | void;
     titleAction?: Snippet;
   } = $props();
 
-  const turns = $derived(normalizeMessages(thread));
-  const anchors = $derived(userAnchors(turns));
-  const blocks = $derived(groupThreadBlocks(turns));
+  const turns = $derived(normalizeMessages(thread, entries));
+  const anchors = $derived(navigation ?? userAnchors(turns));
+  const anchorIds = $derived(new Set(anchors.map((anchor) => anchor.id)));
+  let windowOrigin = $state(0);
+  const blocks = $derived(groupThreadBlocks(turns, windowOrigin));
 
   // Progressive rendering: a long thread (hundreds of turns) would otherwise
   // run markdown-it + DOMPurify for every block synchronously on first paint,
@@ -34,14 +44,46 @@
   let renderCount = $state(INITIAL_RENDER);
   const visibleBlocks = $derived(blocks.slice(0, renderCount));
 
-  // Reset progressive-render state whenever the thread changes. Anchor ids are
-  // reused across threads (turn-0, turn-1, ...), so the observed set and the
-  // observer itself must be cleared or the new thread's anchors get skipped.
+  let body: HTMLDivElement;
+  export function nearEdge(up: boolean) {
+    const bounds = body.getBoundingClientRect();
+    return up ? bounds.top > -window.innerHeight / 2 : renderCount >= blocks.length && bounds.bottom < window.innerHeight * 1.5;
+  }
+
+  export function preserveViewport() {
+    const count = blocks.length;
+    const landmarks: {node: Element; top: number}[] = [];
+    for (const node of body.children) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom >= 0) {
+        const item = Array.from(node.querySelectorAll('.item')).find((unit) => unit.getBoundingClientRect().bottom >= 0);
+        if (item && item.getBoundingClientRect().top < window.innerHeight) landmarks.push({node: item, top: item.getBoundingClientRect().top});
+        landmarks.push({node, top: rect.top});
+      }
+      if (landmarks.length >= 2) break;
+    }
+    const bottom = body.getBoundingClientRect().bottom;
+    return async () => {
+      renderCount = Math.min(blocks.length, renderCount + Math.max(0, blocks.length - count));
+      await tick();
+      if (!body?.isConnected) return;
+      const match = landmarks.find(({node}) => node.isConnected);
+      const delta = match ? match.node.getBoundingClientRect().top - match.top : body.getBoundingClientRect().bottom - bottom;
+      window.scrollBy({top: delta, behavior: 'instant'});
+    };
+  }
+  export async function contentHeight(target: number) {
+    await tick();
+    while (body?.isConnected && body.offsetHeight < target && renderCount < blocks.length) {
+      renderCount = Math.min(renderCount + 5, blocks.length);
+      await tick();
+    }
+    return body?.offsetHeight ?? 0;
+  }
+
   $effect(() => {
     void thread.provider_thread_id;
-    renderCount = INITIAL_RENDER;
-    scrollObserver?.disconnect();
-    observedAnchors.clear();
+    renderCount = expansion ? 1 : INITIAL_RENDER;
   });
 
   const requestIdle: (cb: () => void) => number =
@@ -59,6 +101,14 @@
     const current = renderCount;
     const total = blocks.length;
     if (current >= total) return;
+    if (expansion) {
+      if (!sentinel) return;
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) renderCount = Math.min(current + 5, total);
+      }, { rootMargin: '100% 0px' });
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    }
     const handle = requestIdle(() => {
       renderCount = Math.min(current + RENDER_BATCH, total);
     });
@@ -66,6 +116,7 @@
   });
 
   let activeId = $state<string>('');
+  let sentinel = $state<HTMLDivElement>();
   let editingTitle = $state(false);
   let titleDraft = $state('');
   let titleBusy = $state(false);
@@ -73,18 +124,26 @@
   let showScrollBottom = $state(false);
   let lastScrollY = 0;
 
-  function jumpTo(id: string) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    // Target not rendered yet: render everything, then scroll once mounted.
-    renderCount = blocks.length;
-    requestAnimationFrame(() => {
-      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+  export function resetWindow(position: number) { windowOrigin = position; renderCount = 1; }
+
+  export async function reveal(id: string) {
+    const index = blocks.findIndex((block) => block.kind === 'turn' && block.turn.id === id);
+    if (index < 0) return;
+    renderCount = Math.max(renderCount, index + 1);
+    await tick();
+    const target = document.getElementById(id);
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({behavior: 'instant', block: 'start'});
+    activeId = id;
   }
+
+  function jumpTo(id: string) {
+    mobileMenu = false;
+    if (onnavigate) onnavigate(id);
+    else void reveal(id);
+  }
+
+  let mobileMenu = $state(false);
 
   function updateScrollBottomButton() {
     const currentY = window.scrollY;
@@ -94,15 +153,21 @@
     lastScrollY = currentY;
   }
 
-  function scrollToBottom() {
-    // Force the full thread to render first; otherwise we only scroll to the
-    // bottom of the currently-rendered slice and later batches leave us
-    // stranded mid-thread.
+  export async function revealEnd(signal?: AbortSignal) {
+    await tick();
+    if (signal?.aborted || !body?.isConnected) return;
     renderCount = blocks.length;
     showScrollBottom = false;
-    requestAnimationFrame(() => {
-      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
-    });
+    await tick();
+    if (signal?.aborted || !body?.isConnected) return;
+    if (signal) body.scrollIntoView({block: 'end', behavior: 'instant'});
+    else window.scrollTo({top: document.documentElement.scrollHeight, behavior: 'smooth'});
+  }
+
+  function scrollToBottom() {
+    showScrollBottom = false;
+    if (onend) onend();
+    else void revealEnd();
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -117,8 +182,7 @@
     return units.filter((unit): unit is Extract<RenderUnit, { kind: 'text' }> => unit.kind === 'text');
   }
 
-  let scrollObserver: IntersectionObserver | null = null;
-  const observedAnchors = new Set<string>();
+  let scrollObserver = $state.raw<IntersectionObserver | null>(null);
 
   onMount(() => {
     scrollObserver = new IntersectionObserver(
@@ -135,24 +199,17 @@
     return () => {
       scrollObserver?.disconnect();
       scrollObserver = null;
-      observedAnchors.clear();
     };
   });
 
-  // Observe anchor elements as progressive rendering mounts them. Reruns when
-  // anchors or the render window grow; already-observed ids are skipped.
-  $effect(() => {
-    void renderCount;
-    if (!scrollObserver) return;
-    for (const anchor of anchors) {
-      if (observedAnchors.has(anchor.id)) continue;
-      const el = document.getElementById(anchor.id);
-      if (el) {
-        scrollObserver.observe(el);
-        observedAnchors.add(anchor.id);
-      }
-    }
-  });
+  function observePrompt(node: HTMLElement) {
+    $effect(() => {
+      if (!scrollObserver || !anchorIds.has(node.id)) return;
+      const observer = scrollObserver;
+      observer.observe(node);
+      return () => observer.unobserve(node);
+    });
+  }
 
   function toolBody(input: unknown, output?: string): string {
     const parts: string[] = [];
@@ -197,15 +254,16 @@
 </script>
 
 <div class="thread-view">
-  {#if anchors.length > 1}
+  {#if anchors.length > 0}
     <nav class="prompt-nav" aria-label={$t('detail.userMessages')}>
-      <div class="nav-inner">
+      <div class="nav-inner" class:mobile-open={mobileMenu}>
+        <button class="mobile-nav" aria-label={$t('detail.userMessages')} aria-expanded={mobileMenu} onclick={() => mobileMenu = !mobileMenu}>☰</button>
         <div class="bar-track">
           {#each anchors as anchor (anchor.id)}
             <button
               class="bar-item"
               class:active={anchor.id === activeId}
-              onclick={() => { jumpTo(anchor.id); activeId = anchor.id; }}
+              onclick={() => jumpTo(anchor.id)}
               aria-label={anchor.preview}
               title={anchor.preview}
             ></button>
@@ -217,7 +275,7 @@
             <button
               class="popup-item"
               class:active={anchor.id === activeId}
-              onclick={() => { jumpTo(anchor.id); activeId = anchor.id; }}
+              onclick={() => jumpTo(anchor.id)}
               role="menuitem"
             >
               <span class="popup-index">{anchor.index + 1}</span>
@@ -284,12 +342,13 @@
       </div>
     </header>
 
+    <div bind:this={body} class="transcript-body">
     {#each visibleBlocks as block (block.id)}
       {#if block.kind === 'workGroup'}
-        <WorkGroup units={block.units} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} />
+        <div><WorkGroup units={block.units} keyFromEnd={Number(block.id.split('-')[1]) < windowOrigin} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} /></div>
       {:else}
         {@const turn = block.turn}
-        <div id={turn.id} class="msg msg-{turn.role}">
+        <div id={turn.id} tabindex="-1" use:observePrompt class="msg msg-{turn.role}">
           {#if turn.role === 'user' && turn.units.every((u) => u.kind === 'text' || u.kind === 'image')}
             <div class="bubble">
               {#if imageUnits(turn.units).length}
@@ -308,7 +367,14 @@
           {:else}
             <div class="assistant">
               {#each turn.units as unit, ui (ui)}
-                {#if unit.kind === 'text'}
+                {#if unit.kind === 'deferred' && expansion}
+                  {@render expansion(unit.position, unit.size, !!unit.compressed)}
+                {:else if unit.kind === 'original'}
+                  {#if unit.tools.length}
+                    <WorkGroup units={unit.tools} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} />
+                  {/if}
+                  <pre class="original-message">{JSON.stringify(unit.message, null, 2)}</pre>
+                {:else if unit.kind === 'text'}
                   <MarkdownView source={unit.text} codeComments />
                 {:else if unit.kind === 'image'}
                   <button class="attach-button" type="button" onclick={() => (previewImage = unit.url)} aria-label="Open attachment preview">
@@ -321,9 +387,12 @@
         </div>
       {/if}
     {/each}
+    </div>
+    {#if expansion && renderCount < blocks.length}<div bind:this={sentinel}></div>{/if}
+    {#if footer && renderCount >= blocks.length}{@render footer()}{/if}
   </article>
 
-  {#if showScrollBottom}
+  {#if hasMore || showScrollBottom}
     <button
       class="scroll-bottom"
       type="button"
@@ -373,6 +442,10 @@
 
   /* vertical strip of bars */
   .bar-track {
+    max-height: 80vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -386,6 +459,7 @@
   }
 
   .bar-item {
+    flex-shrink: 0;
     display: block;
     height: 3px;
     width: 20px;
@@ -438,7 +512,7 @@
     border-radius: var(--radius-full);
   }
 
-  .nav-inner:hover .prompt-popup {
+  .nav-inner:hover .prompt-popup, .nav-inner:focus-within .prompt-popup {
     display: flex;
   }
 
@@ -489,6 +563,8 @@
     max-width: 840px;
     margin: 0 auto;
   }
+
+  .original-message { max-height: 65vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .scroll-bottom {
     position: fixed;
@@ -694,6 +770,7 @@
   }
 
   .msg {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-2));
     min-width: 0;
     max-width: 100%;
     margin-bottom: 2rem;
@@ -806,10 +883,13 @@
     box-shadow: var(--shadow-lg);
   }
 
+  .mobile-nav { display: none; }
   @media (max-width: 1180px) {
-    .prompt-nav {
-      display: none;
-    }
+    .prompt-nav { left: 2px; }
+    .bar-track { display: none; }
+    .mobile-nav { display: block; }
+    .nav-inner:not(.mobile-open) .prompt-popup { display: none; }
+    .mobile-open .prompt-popup { display: flex; }
   }
 
   @media (max-width: 880px) {

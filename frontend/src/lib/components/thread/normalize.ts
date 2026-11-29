@@ -1,7 +1,9 @@
-import type { ThreadDetail, ThreadMessage, ContentBlock } from '$lib/api/types';
+import type { ThreadDetail, ThreadMessage, ContentBlock, TranscriptEntry } from '$lib/api/types';
 
 /** A single rendered unit within a turn. */
 export type RenderUnit =
+  | { kind: 'original'; message: ThreadMessage; tools: Extract<RenderUnit, { kind: 'tool' }>[] }
+  | { kind: 'deferred'; position: number; size: number; compressed?: boolean }
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
   | {
@@ -113,12 +115,13 @@ function resultData(block: ContentBlock): ToolResultData {
 }
 
 /** Normalize provider messages into renderable, anchor-stable turns. */
-export function normalizeMessages(thread: ThreadDetail): Turn[] {
-  const messages = thread.messages ?? [];
+export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntry[]): Turn[] {
+  const messages = entries ? entries.map((entry) => entry.message) : thread.messages ?? [];
 
   // First pass: index tool_result blocks by the tool_use id they answer.
   const resultsByID = new Map<string, ToolResultData>();
   for (const raw of messages) {
+    if (!raw) continue;
     for (const block of asBlocks(raw.content)) {
       if (block.type === 'tool_result') {
         const id = resultID(block);
@@ -131,6 +134,13 @@ export function normalizeMessages(thread: ThreadDetail): Turn[] {
   const turns: Turn[] = [];
 
   messages.forEach((raw, i) => {
+    const entry = entries?.[i];
+    const id = `turn-${entry?.position ?? i}`;
+    if (!raw) {
+      if (entry?.size !== undefined) turns.push({ id, role: 'assistant', userIndex: -1,
+        units: [{ kind: 'deferred', position: entry.position, size: entry.size, compressed: entry.compressed }] });
+      return;
+    }
     const role = roleOf(raw);
     const units: RenderUnit[] = [];
 
@@ -168,13 +178,18 @@ export function normalizeMessages(thread: ThreadDetail): Turn[] {
       }
     }
 
+    if (entry?.message && entry.expanded) {
+      const tools = units.filter((unit): unit is Extract<RenderUnit, { kind: 'tool' }> => unit.kind === 'tool');
+      turns.push({ id, role: 'assistant', userIndex: -1, units: [{ kind: 'original', message: raw, tools }] });
+      return;
+    }
     if (units.length === 0) return;
 
     const isQuestion =
       role === 'user' && units.some((u) => u.kind === 'text' || u.kind === 'image');
     const userIndex = isQuestion ? userCount++ : -1;
 
-    turns.push({ id: `turn-${i}`, role, userIndex, units });
+    turns.push({ id, role, userIndex, units });
   });
 
   return turns;

@@ -116,6 +116,10 @@
     "end": "已经到底了"
   },
   "detail": {
+    "loadMore": "加载更多消息",
+    "expandMessage": "加载完整消息",
+    "threadChanged": "会话已更新，请刷新后阅读最新版本。",
+    "reload": "刷新",
     "title": "对话标题",
     "editTitle": "编辑标题",
     "hideWork": "隐藏过程",

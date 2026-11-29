@@ -271,6 +271,7 @@ func RegisterWithConfig(router *gin.Engine, cfg Config) {
 
 	// Web frontend API — session-authenticated endpoints.
 	api := router.Group("/web/api")
+	registerTranscriptReader(api, cfg)
 	registerAccounts(api, cfg)
 	registerCommercial(api, cfg)
 	api.GET("/health", func(c *gin.Context) {
