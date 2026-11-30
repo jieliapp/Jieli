@@ -93,6 +93,7 @@
   "detail": {
     "loadMore": "加载更多消息",
     "expandMessage": "加载完整消息",
+    "loadingEarlier": "正在加载更早的消息…",
     "threadChanged": "会话已更新，请刷新后阅读最新版本。",
     "reload": "刷新",
     "title": "对话标题",

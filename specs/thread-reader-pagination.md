@@ -15,6 +15,7 @@ Scope: web thread and share readers. Keep existing detail, JSON and Markdown exp
 - B3: Loading above preserves the visible reading position. Absolute message identities and tool/result pairing survive page boundaries, including a result loaded before its call.
 - B4: Scroll intent near an edge loads that direction, including touch, keyboard and a viewport too short to scroll. No normal pagination button, duplicate in-flight request or stationary background drain; retry the failed operation explicitly. Latest navigation wins.
 - B5: The down arrow jumps to the end of the transcript, not the last prompt or downloaded page. Fetch at most one revision-bound tail page (`before=end`), or none if already at the tail. Continue upward using the returned `prev_before`.
+- B6: Show the conversation header only when the window includes the start. After a jump that replaces the window, show the target immediately and prefetch at most one earlier page if less than one viewport of history is above it. While waiting at the upper edge, show a loading line instead of the header. Preserve the reading position even when the prepended page restores the header.
 
 ## Reproduce
 

@@ -18,7 +18,7 @@
   const lifetime = new AbortController();
   let reader = new AbortController();
   let pendingEnd = $state(false);
-  let busy = $state(false);
+  let busy = $state<'earlier' | 'other' | null>(null);
   let retry = $state<(() => void) | null>(null);
   let indexFailed = $state(false);
   let stopped = $state<'changed' | 'unavailable' | null>(null);
@@ -43,7 +43,7 @@
   async function extend(up: boolean, initial = false) {
     if (busy || stopped || (up ? before : after) === null) return;
     const {signal} = reader;
-    busy = true;
+    busy = up ? 'earlier' : 'other';
     retry = null;
     try {
       const target = (initial || up ? 0 : await view.contentHeight(0)) + 2 * window.innerHeight;
@@ -65,7 +65,7 @@
       }
       if (!up && !signal.aborted) await view.contentHeight(target);
     } catch (error) { if (!signal.aborted) failed(error, () => extend(up)); }
-    finally { if (!signal.aborted) busy = false; }
+    finally { if (!signal.aborted) busy = null; }
   }
 
   async function navigate(id?: string) {
@@ -76,10 +76,11 @@
     reader = new AbortController();
     const {signal} = reader;
     const position = id === undefined ? undefined : Number(id.slice(5));
-    busy = true;
+    const replacing = position === undefined ? after !== null : !entries.some((entry) => entry.position === position);
+    busy = 'other';
     retry = null;
     try {
-      if (position === undefined ? after !== null : !entries.some((entry) => entry.position === position)) {
+      if (replacing) {
         const page = await threadsApi.window(resource, position === undefined ? {before: 'end'} : {from: position}, first.revision, signal);
         if (signal.aborted) return;
         entries = page.entries;
@@ -90,21 +91,24 @@
       }
       if (signal.aborted) return;
       if (id === undefined) await view.revealEnd(signal);
-      else await view.reveal(id);
-    } catch (error) { if (!signal.aborted) failed(error, () => navigate(id)); }
-    finally { if (!signal.aborted) { busy = false; pendingEnd = false; } }
+      else await view.reveal(id, signal);
+    } catch (error) {
+      if (!signal.aborted) failed(error, () => navigate(id));
+      return;
+    } finally { if (!signal.aborted) { busy = null; pendingEnd = false; } }
+    if (!signal.aborted && replacing && before !== null && view.nearEdge(true, 1)) void extend(true);
   }
 
   async function expand(position: number) {
     if (busy || stopped) return;
     const {signal} = reader;
-    busy = true;
+    busy = 'other';
     retry = null;
     try {
       const message = await threadsApi.message(resource, position, first.revision, signal);
       if (!signal.aborted) entries = entries.map((entry) => entry.position === position ? {position, message, expanded: true} : entry);
     } catch (error) { if (!signal.aborted) failed(error, () => expand(position)); }
-    finally { if (!signal.aborted) busy = false; }
+    finally { if (!signal.aborted) busy = null; }
   }
 
   function approach(delta: number) {
@@ -157,9 +161,9 @@
   ontouchstart={(event) => { touchY = event.touches[0].clientY; }}
   ontouchmove={(event) => { const next = event.touches[0].clientY; intent(touchY - next, event.target); touchY = next; }} />
 
-<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} onend={() => navigate()} hasMore={after !== null && !pendingEnd && !stopped && !retry} {editableTitle} {ontitlechange} {titleAction}>
+<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} onend={() => navigate()} hasMore={after !== null && !pendingEnd && !stopped && !retry} hasEarlier={before !== null} loadingEarlier={busy === 'earlier' && !stopped} {editableTitle} {ontitlechange} {titleAction}>
   {#snippet expansion(position: number, size: number, compressed: boolean)}
-    <button class="reader-action" disabled={busy || !!stopped} onclick={() => expand(position)}>
+    <button class="reader-action" disabled={!!busy || !!stopped} onclick={() => expand(position)}>
       {$t('detail.expandMessage')} ({(size / 1048576).toFixed(2)} MiB{compressed ? ' · zstd' : ''})
     </button>
   {/snippet}
