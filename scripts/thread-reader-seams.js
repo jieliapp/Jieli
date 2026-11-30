@@ -7,12 +7,20 @@ async (page) => {
     const url = new URL(request.url());
     if (url.pathname.endsWith('/messages')) pages.push(url.searchParams.toString().split('&')[0]);
   });
+  const holdEarlier = async (position) => {
+    let resume;
+    const gate = new Promise((resolve) => { resume = resolve; });
+    const pattern = `**/messages?before=${position}&*`;
+    await page.route(pattern, async (route) => { await gate; await route.continue(); }, {times: 1});
+    return {resume, requested: page.waitForRequest(pattern, {timeout: 5000})};
+  };
   for (const mobile of [false, true]) {
     await page.setViewportSize(mobile ? {width: 390, height: 844} : {width: 1440, height: 900});
     await page.goto(origin + (mobile ? '/web/share/seams' : '/threads/T-seams'));
     const prompts = page.locator('.popup-item');
     await prompts.last().waitFor({state: 'attached'});
     assert(await prompts.count() === 5, 'partial prompt rail');
+    const previous = await holdEarlier(500);
     if (mobile) {
       await page.locator('.mobile-nav').click();
       await prompts.last().click();
@@ -23,14 +31,10 @@ async (page) => {
     const client = await page.context().newCDPSession(page);
     if (mobile) await client.send('Emulation.setTouchEmulationEnabled', {enabled: true});
     for (const [edge, prior, landmark, firstVisible] of [[500, 400, 500, 401], [400, 300, 401, 300]]) {
+      const {resume, requested} = edge === 500 ? previous : await holdEarlier(edge);
       await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
       await pause();
       const mark = page.locator(`#turn-${landmark}`);
-      let resume;
-      const gate = new Promise((resolve) => { resume = resolve; });
-      const pattern = `**/messages?before=${edge}&*`;
-      await page.route(pattern, async (route) => { await gate; await route.continue(); }, {times: 1});
-      const requested = page.waitForRequest(pattern, {timeout: 5000});
       if (mobile) {
         await client.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x: 180, y: 400}]});
         await client.send('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: [{x: 180, y: 435}]});
@@ -43,11 +47,15 @@ async (page) => {
       await requested;
       await pause();
       const top = await mark.evaluate((node) => node.getBoundingClientRect().top);
-      resume();
+      try {
+        assert(!await page.locator('.thread-head h1').isVisible(), 'false conversation start while loading earlier messages');
+        await page.getByText('Loading earlier messages…', {exact: true}).waitFor();
+      } finally { resume(); }
       await page.locator(`#turn-${firstVisible}`).waitFor({state: 'attached', timeout: 5000});
       await pause();
       const displacement = Math.abs(top - await mark.evaluate((node) => node.getBoundingClientRect().top));
       assert(displacement <= 3, `prepend ${edge} → ${prior} shifted ${displacement}px (mobile=${mobile})`);
+      if (edge === 500) assert(pages.join(',') === ',from=500,before=500', `seek fetched more than one earlier page: ${pages}`);
     }
     assert(pages.join(',') === ',from=500,before=500,before=400', `unexpected requests: ${pages}`);
     pages.length = 0;
@@ -87,6 +95,13 @@ async (page) => {
     }), 'gap or duplicate after paging up from the tail');
     await clickDownArrow();
     assert(pages.join(',') === ',before=end,before=421,before=321', `unexpected request after reaching the tail: ${pages}`);
+    for (const first of [121, 21, 0]) {
+      await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+      await pause();
+      await page.mouse.wheel(0, -1);
+      await page.locator(`#turn-${first}`).waitFor({state: 'attached'});
+    }
+    await page.locator('.thread-head h1').waitFor();
     pages.length = 0;
   }
   await page.goto(origin + '/web/share/compact');
@@ -107,7 +122,6 @@ async (page) => {
   await page.goto(origin + '/threads/T-work-seam');
   await page.locator('.bar-item').last().click();
   await page.locator('#turn-300:focus').waitFor();
-  await page.keyboard.press('PageUp');
   const group = page.locator('.outer-toggle');
   await group.click();
   const oldItem = page.locator('.item-toggle').first();
@@ -126,8 +140,10 @@ async (page) => {
 
   await page.goto(origin + '/web/share/tail-work');
   await page.waitForFunction(() => performance.getEntriesByType('resource').some((entry) => entry.name.includes('after=199')));
+  const tailPrevious = await holdEarlier(201);
   await page.getByRole('button', {name: 'Scroll to latest message'}).click();
   await page.locator('#turn-300').waitFor();
+  await tailPrevious.requested;
   await group.click();
   await oldItem.click();
   await reading.waitFor();
@@ -135,6 +151,11 @@ async (page) => {
   await pause();
   const oldTop = await reading.evaluate((node) => node.getBoundingClientRect().top);
   await page.mouse.wheel(0, -1);
+  await pause();
+  try {
+    assert(!await page.locator('.thread-head h1').isVisible(), 'false conversation start after jumping to a collapsed tail');
+    await page.getByText('Loading earlier messages…', {exact: true}).waitFor();
+  } finally { tailPrevious.resume(); }
   const tool = page.locator('.item-toggle').filter({hasText: 'sample'});
   await tool.waitFor({timeout: 3000});
   assert(await reading.count() === 1 && Math.abs(oldTop - await reading.evaluate((node) => node.getBoundingClientRect().top)) <= 3, 'loading earlier calls closed or moved the open tail item');

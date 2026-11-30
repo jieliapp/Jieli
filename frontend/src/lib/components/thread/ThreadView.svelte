@@ -11,7 +11,7 @@
 
   let {
     thread,
-    entries, expansion, footer, navigation, onnavigate, onend, hasMore = false,
+    entries, expansion, footer, navigation, onnavigate, onend, hasMore = false, hasEarlier = false, loadingEarlier = false,
     editableTitle = false,
     ontitlechange = undefined,
     titleAction = undefined
@@ -22,6 +22,8 @@
     onnavigate?: (id: string) => void;
     onend?: () => void;
     hasMore?: boolean;
+    hasEarlier?: boolean;
+    loadingEarlier?: boolean;
     expansion?: Snippet<[number, number, boolean]>;
     footer?: Snippet;
     editableTitle?: boolean;
@@ -45,9 +47,9 @@
   const visibleBlocks = $derived(blocks.slice(0, renderCount));
 
   let body: HTMLDivElement;
-  export function nearEdge(up: boolean) {
+  export function nearEdge(up: boolean, margin = 0.5) {
     const bounds = body.getBoundingClientRect();
-    return up ? bounds.top > -window.innerHeight / 2 : renderCount >= blocks.length && bounds.bottom < window.innerHeight * 1.5;
+    return up ? bounds.top > -window.innerHeight * margin : renderCount >= blocks.length && bounds.bottom < window.innerHeight * (1 + margin);
   }
 
   export function preserveViewport() {
@@ -126,14 +128,16 @@
 
   export function resetWindow(position: number) { windowOrigin = position; renderCount = 1; }
 
-  export async function reveal(id: string) {
+  export async function reveal(id: string, signal?: AbortSignal) {
     const index = blocks.findIndex((block) => block.kind === 'turn' && block.turn.id === id);
     if (index < 0) return;
     renderCount = Math.max(renderCount, index + 1);
     await tick();
+    if (signal?.aborted || !body?.isConnected) return;
     const target = document.getElementById(id);
-    target?.focus({preventScroll: true});
-    target?.scrollIntoView({behavior: 'instant', block: 'start'});
+    if (!target || !body.contains(target)) return;
+    target.focus({preventScroll: true});
+    target.scrollIntoView({behavior: 'instant', block: 'start'});
     activeId = id;
   }
 
@@ -288,6 +292,7 @@
   {/if}
 
   <article class="messages">
+    {#if !hasEarlier}
     <header class="thread-head">
       {#if editableTitle && editingTitle}
         <div class="title-edit">
@@ -341,6 +346,9 @@
         </div>
       </div>
     </header>
+    {:else}
+      <div class="earlier-status" role="status">{loadingEarlier ? $t('detail.loadingEarlier') : ''}</div>
+    {/if}
 
     <div bind:this={body} class="transcript-body">
     {#each visibleBlocks as block (block.id)}
@@ -622,6 +630,14 @@
     flex: 0 0 auto;
     align-self: flex-start;
     margin-top: -0.35rem;
+  }
+
+  .earlier-status {
+    min-height: 1.5rem;
+    line-height: 1.5rem;
+    color: var(--color-text-muted);
+    font-size: 0.875rem;
+    text-align: center;
   }
 
   .thread-head h1 {

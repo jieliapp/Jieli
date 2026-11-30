@@ -68,7 +68,7 @@ describe('thread detail browser title', () => {
   });
 
   it('uses the loaded thread title in the browser tab', async () => {
-    apiMocks.page.mockResolvedValue({ thread: makeThread(), entries: [], next_after: null, revision: 'first' });
+    apiMocks.page.mockResolvedValue({ thread: makeThread(), entries: [], prev_before: null, next_after: null, revision: 'first' });
     const component = mount(ThreadPage, { target: document.body });
 
     await vi.waitFor(() => {
@@ -83,6 +83,7 @@ describe('thread detail browser title', () => {
     const page = (start: number, last: boolean) => ({
       thread: start === 0 ? makeThread() : undefined,
       entries: [{ position: start, message: { role: 'assistant', content: `batch ${start}` } }],
+      prev_before: start || null,
       next_after: last ? null : start,
       revision: 'first'
     });
@@ -108,18 +109,25 @@ describe('thread detail browser title', () => {
     apiMocks.page.mockResolvedValue({...batch(0), thread: makeThread()});
     apiMocks.prompts.mockResolvedValue([0, 300, 700].map((position) => ({position, preview: `Question ${position}`})));
     let release!: (value: ReturnType<typeof batch>) => void;
-    apiMocks.window.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; })).mockResolvedValueOnce(batch(700));
+    apiMocks.window.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }))
+      .mockResolvedValueOnce(batch(700)).mockResolvedValueOnce(batch(600));
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
     const component = mount(ThreadPage, {target: document.body});
     try {
       await vi.waitFor(() => expect(document.querySelectorAll('.bar-item')).toHaveLength(3));
       const bars = document.querySelectorAll<HTMLButtonElement>('.bar-item');
       bars[1].click();
       bars[2].click();
-      await vi.waitFor(() => expect(document.querySelector('#turn-700')).not.toBeNull());
+      await vi.waitFor(() => expect(document.querySelector('#turn-600')).not.toBeNull());
       release(batch(300));
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect([...document.querySelectorAll('.msg')].map((node) => node.id)).toEqual(['turn-700']);
-      expect(apiMocks.window.mock.calls.map((call) => call[1])).toEqual([{from: 300}, {from: 700}]);
-    } finally { unmount(component); }
+      expect([...document.querySelectorAll('.msg')].map((node) => node.id)).toEqual(['turn-600', 'turn-700']);
+      expect(apiMocks.window.mock.calls.map((call) => call[1])).toEqual([{from: 300}, {from: 700}, {before: 700}]);
+    } finally {
+      unmount(component);
+      scrollBy.mockRestore();
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 });
