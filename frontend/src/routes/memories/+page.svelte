@@ -3,8 +3,6 @@
   import { t } from '$lib/stores/locale';
   import { memoriesApi } from '$lib/api/memories';
   import { ApiError } from '$lib/api/client';
-  import { providerMeta } from '$lib/providers/registry';
-  import { timeAgo } from '$lib/utils';
   import type { MemoryListResult, MemorySummary, ProviderInfo } from '$lib/api/types';
   import MemoryCard from '$lib/components/memory/MemoryCard.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -14,7 +12,6 @@
   const AUTO_LOAD_PAGES = 2;
 
   let memories = $state<MemorySummary[]>([]);
-  let indexes = $state<MemorySummary[]>([]);
   let total = $state(0);
   let pageSize = $state(20);
   let currentPage = $state(1);
@@ -78,12 +75,11 @@
     const id = ++requestID;
     try {
       const res: MemoryListResult = await memoriesApi.list(
-        { search: searchTerm, repo, provider, page: 1, page_size: pageSize },
+        { search: searchTerm, repo, provider, include_index: true, page: 1, page_size: pageSize },
         controller.signal
       );
       if (id !== requestID) return;
       memories = res.memories ?? [];
-      indexes = res.indexes ?? [];
       total = res.total ?? memories.length;
       currentPage = res.page ?? 1;
       pageSize = res.page_size ?? pageSize;
@@ -109,6 +105,7 @@
         search: searchTerm,
         repo,
         provider,
+        include_index: true,
         page: nextPage,
         page_size: pageSize
       });
@@ -208,21 +205,6 @@
     />
   </div>
 
-  {#if !loading && !error && !unauthorized && indexes.length > 0}
-    <section class="index-bar" aria-label={$t('memories.indexes')}>
-      <span class="index-heading">{$t('memories.indexes')}</span>
-      <div class="index-links">
-        {#each indexes as idx (idx.public_id)}
-          <a class="index-pill" href={`/memories/${idx.public_id}`} title={`${idx.repo} · ${idx.source_id}`}>
-            <span class="index-repo">{idx.repo}</span>
-            <span class="index-file">{idx.relative_path}</span>
-            <span class="index-provider">{(providerMeta(idx.provider)?.label ?? idx.provider)} · {timeAgo(idx.content_updated_at)}</span>
-          </a>
-        {/each}
-      </div>
-    </section>
-  {/if}
-
   {#if loading}
     <div class="state"><Spinner /></div>
   {:else if unauthorized}
@@ -317,64 +299,6 @@
   .search-input:focus {
     outline: none;
     border-color: var(--color-border-strong);
-  }
-
-  .index-bar {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    margin-bottom: var(--space-4);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-bg-elevated);
-  }
-
-  .index-heading {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    color: var(--color-text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .index-links {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .index-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 4px 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-full);
-    background: var(--color-bg-inset);
-    color: var(--color-text);
-    font-size: var(--text-xs);
-    text-decoration: none;
-    transition: background 0.15s ease, border-color 0.15s ease;
-  }
-
-  .index-pill:hover {
-    background: var(--color-bg-hover);
-    border-color: var(--color-border-strong);
-  }
-
-  .index-repo {
-    font-weight: 600;
-  }
-
-  .index-file {
-    font-family: var(--font-code);
-    color: var(--color-text-muted);
-  }
-
-  .index-provider {
-    color: var(--color-text-subtle);
   }
 
   .list {

@@ -32,19 +32,18 @@
   <div class="body">
     <div class="head">
       <span class="title">{memory.title || memory.relative_path}</span>
-      <span class={`kind-badge kind-${memory.kind}`}>
-        {kindLabel(memory.kind)}
-      </span>
     </div>
 
     <div class="meta">
       <span class="provider">{provider.label}</span>
       <span class="sep">·</span>
+      <span class={`kind kind-${memory.kind}`}>{kindLabel(memory.kind)}</span>
+      <span class="sep">·</span>
       <span class="repo">{memory.repo}</span>
       <span class="sep">·</span>
-      <span class="path">{memory.relative_path}</span>
+      <span class="path" title={memory.relative_path}>{memory.relative_path}</span>
       <span class="sep">·</span>
-      <span>{$t('memories.updatedAt')} {timeAgo(memory.content_updated_at)}</span>
+      <span title={memory.content_updated_at}>{$t('memories.updatedAt')} {timeAgo(memory.content_updated_at)}</span>
     </div>
 
     {#if memory.summary}
@@ -103,32 +102,12 @@
     white-space: nowrap;
   }
 
-  .kind-badge {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    min-height: 22px;
-    padding: 2px 9px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-full);
-    background: var(--color-bg-inset);
-    color: var(--color-text-muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .kind-session_summary {
-    border-color: rgba(166, 124, 82, 0.35);
-    background: rgba(166, 124, 82, 0.12);
-    color: var(--color-warning);
-  }
-
   .meta {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
+    min-width: 0;
     color: var(--color-text-subtle);
     font-size: var(--text-xs);
   }
@@ -138,7 +117,20 @@
     font-weight: 500;
   }
 
+  .kind {
+    color: var(--color-text-muted);
+  }
+
+  .kind-session_summary {
+    color: var(--color-warning);
+  }
+
   .path {
+    display: inline-block;
+    max-width: min(46ch, 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-code);
   }
 

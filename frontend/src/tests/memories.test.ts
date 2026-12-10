@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { memoriesApi } from '../lib/api/memories';
-import { renderMarkdown, stripYamlFrontmatter } from '../lib/components/thread/markdown';
+import { renderMarkdown, stripDuplicateLeadingHeading, stripYamlFrontmatter } from '../lib/components/thread/markdown';
 import en from '../lib/i18n/en.json';
 import zh from '../lib/i18n/zh.json';
 import { lookup } from '../lib/i18n';
@@ -50,6 +50,18 @@ describe('memories frontend contract', () => {
     const html = renderMarkdown(stripped, { strictLinks: true });
     expect(html).toContain('<h1>Testing Ports</h1>');
     expect(html).not.toContain('<h2>');
+  });
+
+  it('strips a duplicate leading H1 heading when it matches the page title', () => {
+    const body = '# Testing Ports\n\nUse port 18080.\n';
+    expect(stripDuplicateLeadingHeading(body, 'Testing Ports')).toBe('Use port 18080.\n');
+    expect(stripDuplicateLeadingHeading(body, 'Other Title')).toBe(body);
+
+    const setext = 'Testing Ports\n=============\n\nUse port 18080.\n';
+    expect(stripDuplicateLeadingHeading(setext, 'Testing Ports')).toBe('Use port 18080.\n');
+
+    expect(lookup(zh, 'memories.copyMemoryId')).toBe('复制记忆 ID');
+    expect(lookup(en, 'memories.copyMemoryId')).toBe('Copy memory ID');
   });
 
   it('builds correct query parameters for memoriesApi.list and detail', async () => {

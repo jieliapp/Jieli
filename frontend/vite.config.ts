@@ -56,6 +56,10 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true
       },
+      '^/memories/[^/]+\\.(md|json)$': {
+        target: 'http://localhost:8080',
+        changeOrigin: true
+      },
       '/attachments': {
         target: 'http://localhost:8080',
         changeOrigin: true

@@ -73,6 +73,35 @@ export function stripYamlFrontmatter(source: string): string {
   return source ?? '';
 }
 
+function normalizeHeadingText(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Strip a leading Markdown H1 heading when it duplicates the document title
+ * already rendered in the page header.
+ */
+export function stripDuplicateLeadingHeading(source: string, title: string): string {
+  const normalizedTitle = normalizeHeadingText(title ?? '');
+  if (!normalizedTitle) return source ?? '';
+
+  const normalized = (source ?? '').replace(/\r\n/g, '\n');
+  const trimmedStart = normalized.replace(/^\n+/, '');
+  const lines = trimmedStart.split('\n');
+  const firstLine = lines[0] ?? '';
+
+  const atxMatch = /^#\s+(.+?)\s*#*$/.exec(firstLine);
+  if (atxMatch && normalizeHeadingText(atxMatch[1]) === normalizedTitle) {
+    return lines.slice(1).join('\n').replace(/^\n+/, '');
+  }
+
+  if (lines.length >= 2 && /^=+\s*$/.test(lines[1]) && normalizeHeadingText(firstLine) === normalizedTitle) {
+    return lines.slice(2).join('\n').replace(/^\n+/, '');
+  }
+
+  return source ?? '';
+}
+
 /**
  * Render Markdown to sanitized HTML. Thread content is user-controlled and
  * must be treated as untrusted (frontend.md §11).
