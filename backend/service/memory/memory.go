@@ -335,10 +335,7 @@ func ListMemories(user *model.User, options ListOptions) (ListResult, error) {
 		clauses = append(clauses, "provider = ?")
 		args = append(args, provider)
 	}
-	if repoFilter := common.NormalizeRepoFilter(options.Repo); repoFilter != "" {
-		clauses = append(clauses, "LOWER(repo) = ?")
-		args = append(args, repoFilter)
-	}
+	clauses, args = common.AppendRepoFilter(clauses, args, options.Repo)
 	if kind := strings.TrimSpace(options.Kind); kind != "" {
 		clauses = append(clauses, "kind = ?")
 		args = append(args, kind)
@@ -388,10 +385,7 @@ func listIndexMemories(userID int64, repo string, provider string) ([]Summary, e
 		clauses = append(clauses, "provider = ?")
 		args = append(args, trimmedProvider)
 	}
-	if repoFilter := common.NormalizeRepoFilter(repo); repoFilter != "" {
-		clauses = append(clauses, "LOWER(repo) = ?")
-		args = append(args, repoFilter)
-	}
+	clauses, args = common.AppendRepoFilter(clauses, args, repo)
 	return queryMemorySummaries(
 		"SELECT id, public_id, repo, repo_url, provider, source_id, relative_path, kind, memory_type, title, summary, origin_provider_thread_id, visibility, content_updated_at_ms, created_at, updated_at FROM memories WHERE "+strings.Join(clauses, " AND ")+" ORDER BY repo ASC, content_updated_at_ms DESC, id DESC",
 		args...,
@@ -529,10 +523,8 @@ func GetMemoryDetail(user *model.User, rawID string, repoConstraint string) (Det
 		stored = rows[0]
 	}
 
-	if constraint := common.NormalizeRepoFilter(repoConstraint); constraint != "" {
-		if common.NormalizeRepoFilter(stored.Repo) != constraint {
-			return Detail{}, ErrMemoryNotFound
-		}
+	if !common.RepoMatches(repoConstraint, stored.Repo, stored.RepoURL) {
+		return Detail{}, ErrMemoryNotFound
 	}
 
 	content := stored.Content
@@ -605,10 +597,28 @@ func siblingMemories(stored *model.Memory) ([]*model.Memory, error) {
 	if repoKey == "" {
 		repoKey = strings.ToLower(stored.Repo)
 	}
-	return model.MemoryDB.Where(
-		"user_id = ? AND repo_key = ? AND provider = ? AND source_id = ?",
+	rows, err := model.MemoryDB.DB().QueryContext(
+		context.Background(),
+		"SELECT public_id, relative_path, title FROM memories WHERE user_id = ? AND repo_key = ? AND provider = ? AND source_id = ? AND deleted = 0",
 		stored.UserID, repoKey, stored.Provider, stored.SourceID,
-	).All()
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	siblings := []*model.Memory{}
+	for rows.Next() {
+		item := &model.Memory{}
+		if err := rows.Scan(&item.PublicID, &item.RelativePath, &item.Title); err != nil {
+			return nil, err
+		}
+		siblings = append(siblings, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return siblings, nil
 }
 
 var markdownLinkRE = regexp.MustCompile(`(!?)\[([^\]]*)\]\(([^)\r\n]+)\)`)

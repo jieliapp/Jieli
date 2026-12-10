@@ -12,6 +12,7 @@
   const AUTO_LOAD_PAGES = 2;
 
   let memories = $state<MemorySummary[]>([]);
+  let indexes = $state<MemorySummary[]>([]);
   let total = $state(0);
   let pageSize = $state(20);
   let currentPage = $state(1);
@@ -64,6 +65,8 @@
 
   async function loadFirstPage() {
     loading = true;
+    loadingMore = false;
+    indexes = [];
     error = false;
     unauthorized = false;
     loadMoreError = false;
@@ -75,11 +78,12 @@
     const id = ++requestID;
     try {
       const res: MemoryListResult = await memoriesApi.list(
-        { search: searchTerm, repo, provider, include_index: true, page: 1, page_size: pageSize },
+        { search: searchTerm, repo, provider, page: 1, page_size: pageSize },
         controller.signal
       );
       if (id !== requestID) return;
       memories = res.memories ?? [];
+      indexes = res.indexes ?? [];
       total = res.total ?? memories.length;
       currentPage = res.page ?? 1;
       pageSize = res.page_size ?? pageSize;
@@ -105,7 +109,6 @@
         search: searchTerm,
         repo,
         provider,
-        include_index: true,
         page: nextPage,
         page_size: pageSize
       });
@@ -117,6 +120,7 @@
       pageSize = res.page_size ?? pageSize;
       if (!manual) autoLoadsRemaining = Math.max(0, autoLoadsRemaining - 1);
     } catch {
+      if (id !== requestID) return;
       loadMoreError = true;
       manualLoadMode = true;
     } finally {
@@ -205,6 +209,14 @@
     />
   </div>
 
+  {#if indexes.length && !searchTerm}
+    <details>
+      <summary>{$t('memories.indexes')}</summary>
+      {#each indexes as item (item.public_id)}
+        <a href={`/memories/${item.public_id}`}>{item.repo} · {item.relative_path}</a>
+      {/each}
+    </details>
+  {/if}
   {#if loading}
     <div class="state"><Spinner /></div>
   {:else if unauthorized}

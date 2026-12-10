@@ -44,6 +44,35 @@ func NormalizeRepoFilter(value string) string {
 	return strings.ToLower(strings.Trim(trimmed, "/"))
 }
 
+func RepoMatches(filter, repo, repoURL string) bool {
+	if strings.TrimSpace(filter) == "" {
+		return true
+	}
+	if NormalizeRepoFilter(filter) != strings.ToLower(repo) {
+		return false
+	}
+	_, required := RepoInfoFromRepositoryURL(filter)
+	return required == "" || repoAddress(required) == repoAddress(repoURL)
+}
+
+func AppendRepoFilter(clauses []string, args []any, filter string) ([]string, []any) {
+	if strings.TrimSpace(filter) == "" {
+		return clauses, args
+	}
+	clauses = append(clauses, "LOWER(repo) = ?")
+	args = append(args, NormalizeRepoFilter(filter))
+	if _, required := RepoInfoFromRepositoryURL(filter); required != "" {
+		address := repoAddress(required)
+		clauses = append(clauses, "LOWER(repo_url) IN (?, ?)")
+		args = append(args, "http://"+address, "https://"+address)
+	}
+	return clauses, args
+}
+
+func repoAddress(raw string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(strings.ToLower(raw), "https://"), "http://")
+}
+
 func RepoInfoFromRepositoryURL(raw string) (string, string) {
 	value := cleanGitRemoteURL(raw)
 	if value == "" {
@@ -67,7 +96,7 @@ func RepoInfoFromRepositoryURL(raw string) (string, string) {
 	if parsed.Scheme == "http" || parsed.Scheme == "https" {
 		return repo, CleanRepoURL(parsed.Scheme + "://" + hostWithPort(parsed) + "/" + repo)
 	}
-	return repo, "https://" + host + "/" + repo
+	return repo, "https://" + hostWithPort(parsed) + "/" + repo
 }
 
 func repoInfoFromSCPRepositoryURL(value string) (string, string) {

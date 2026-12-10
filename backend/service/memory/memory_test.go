@@ -207,6 +207,7 @@ func TestMemoryIsolationByOwnerDeviceAndRepoConstraint(t *testing.T) {
 	devA, err := memoryservice.UpsertMemory(alice, memoryservice.UploadPayload{
 		Provider:     model.ProviderClaudeCode,
 		Repo:         "example/widget",
+		RepoURL:      "https://github.com/example/widget",
 		SourceID:     "device-a",
 		RelativePath: "notes.md",
 		Kind:         model.MemoryKindTopic,

@@ -35,6 +35,25 @@ func setupSearchDB(t *testing.T) (*model.User, *model.User) {
 	return alice, bob
 }
 
+func TestExplicitRepoHostConstrainsFindAndRead(t *testing.T) {
+	user, _ := setupSearchDB(t)
+	for _, host := range []string{"github.com", "git.example.org"} {
+		url := "https://" + host + "/org/widget"
+		stored, err := memoryservice.UpsertMemory(user, memoryservice.UploadPayload{Provider: model.ProviderCodex, RepoURL: url, SourceID: host, RelativePath: "notes.md", Content: "notes"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = searchservice.Read(user, searchservice.ReadOptions{Target: stored.Memory.PublicID, Repo: "git@github.com:org/widget.git"})
+		if host == "github.com" && err != nil || host != "github.com" && !errors.Is(err, searchservice.ErrNotFound) {
+			t.Fatalf("read %s: %v", host, err)
+		}
+	}
+	got, err := searchservice.Find(user, searchservice.FindOptions{Query: "repo:org/widget", Repo: "git@github.com:org/widget.git"})
+	if err != nil || got.Total != 1 {
+		t.Fatalf("find: total=%d err=%v", got.Total, err)
+	}
+}
+
 func TestUnifiedFindBeyond300ThreadsPaginationAndFilters(t *testing.T) {
 	alice, _ := setupSearchDB(t)
 

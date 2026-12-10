@@ -116,13 +116,6 @@ func Find(user *model.User, opts FindOptions) (FindResult, error) {
 	}
 
 	parsed := parseQuery(opts.Query)
-	repoFilter := common.NormalizeRepoFilter(opts.Repo)
-	if parsed.Repo != "" {
-		if repoFilter != "" && repoFilter != parsed.Repo {
-			return FindResult{Items: []Item{}, Total: 0, Page: page, PageSize: pageSize, HasMore: false}, nil
-		}
-		repoFilter = parsed.Repo
-	}
 	providerFilter := strings.TrimSpace(opts.Provider)
 	labelFilter := strings.TrimSpace(opts.Label)
 
@@ -145,10 +138,8 @@ func Find(user *model.User, opts FindOptions) (FindResult, error) {
 			clauses = append(clauses, "provider = ?")
 			branchArgs = append(branchArgs, providerFilter)
 		}
-		if repoFilter != "" {
-			clauses = append(clauses, "LOWER(repo) = ?")
-			branchArgs = append(branchArgs, repoFilter)
-		}
+		clauses, branchArgs = common.AppendRepoFilter(clauses, branchArgs, opts.Repo)
+		clauses, branchArgs = common.AppendRepoFilter(clauses, branchArgs, parsed.Repo)
 		if labelFilter != "" {
 			clauses = append(clauses, "id IN (SELECT thread_id FROM thread_labels WHERE user_id = ? AND deleted = 0 AND label = ?)")
 			branchArgs = append(branchArgs, user.ID, labelFilter)
@@ -197,10 +188,8 @@ func Find(user *model.User, opts FindOptions) (FindResult, error) {
 			clauses = append(clauses, "provider = ?")
 			branchArgs = append(branchArgs, providerFilter)
 		}
-		if repoFilter != "" {
-			clauses = append(clauses, "LOWER(repo) = ?")
-			branchArgs = append(branchArgs, repoFilter)
-		}
+		clauses, branchArgs = common.AppendRepoFilter(clauses, branchArgs, opts.Repo)
+		clauses, branchArgs = common.AppendRepoFilter(clauses, branchArgs, parsed.Repo)
 		if parsed.HasAfter {
 			clauses = append(clauses, "content_updated_at_ms >= ?")
 			branchArgs = append(branchArgs, parsed.AfterMillis)
@@ -344,7 +333,7 @@ func Read(user *model.User, opts ReadOptions) (ReadResult, error) {
 		targetType = explicitType
 	}
 
-	repoConstraint := common.NormalizeRepoFilter(opts.Repo)
+	repoConstraint := opts.Repo
 
 	switch targetType {
 	case ResourceTypeMemory:
@@ -359,7 +348,7 @@ func Read(user *model.User, opts ReadOptions) (ReadResult, error) {
 
 		threadDetail, threadErr := lookupVisibleThread(user, cleanID)
 		threadFound := threadErr == nil
-		if threadFound && repoConstraint != "" && common.NormalizeRepoFilter(threadDetail.Repo) != repoConstraint {
+		if threadFound && !common.RepoMatches(repoConstraint, threadDetail.Repo, threadDetail.RepoURL) {
 			threadFound = false
 		}
 
@@ -389,7 +378,7 @@ func readThread(user *model.User, id string, repoConstraint string, format strin
 	if err != nil {
 		return ReadResult{}, ErrNotFound
 	}
-	if repoConstraint != "" && common.NormalizeRepoFilter(detail.Repo) != repoConstraint {
+	if !common.RepoMatches(repoConstraint, detail.Repo, detail.RepoURL) {
 		return ReadResult{}, ErrNotFound
 	}
 	return threadReadResult(detail, format, truncateToolResults), nil
@@ -496,7 +485,7 @@ func parseQuery(raw string) parsedQuery {
 		}
 		switch strings.ToLower(key) {
 		case "repo":
-			result.Repo = common.NormalizeRepoFilter(value)
+			result.Repo = value
 		case "file":
 			result.Terms = append(result.Terms, value)
 		case "after":

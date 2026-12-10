@@ -26,10 +26,8 @@ func ServeThreadExport(c *gin.Context, cfg Config) bool {
 	}
 	detail, publicExport, err := exportThreadDetail(user, providerThreadID)
 	if err == nil {
-		if repoConstraint := common.NormalizeRepoFilter(c.Query("repo")); repoConstraint != "" {
-			if common.NormalizeRepoFilter(detail.Repo) != repoConstraint {
-				err = threadservice.ErrThreadNotFound
-			}
+		if !common.RepoMatches(c.Query("repo"), detail.Repo, detail.RepoURL) {
+			err = threadservice.ErrThreadNotFound
 		}
 	}
 	if err != nil {
