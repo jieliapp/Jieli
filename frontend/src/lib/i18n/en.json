@@ -96,6 +96,7 @@
     "search": "Search memories…",
     "filterRepo": "All repositories",
     "filterProvider": "All agents",
+    "filterKind": "All types",
     "empty": "No synced memories match your filters.",
     "indexes": "Project indexes",
     "openIndex": "Open index",

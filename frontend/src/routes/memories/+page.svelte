@@ -3,7 +3,7 @@
   import { t } from '$lib/stores/locale';
   import { memoriesApi } from '$lib/api/memories';
   import { ApiError } from '$lib/api/client';
-  import type { MemoryListResult, MemorySummary, ProviderInfo } from '$lib/api/types';
+  import type { MemoryKind, MemoryListResult, MemorySummary, ProviderInfo } from '$lib/api/types';
   import MemoryCard from '$lib/components/memory/MemoryCard.svelte';
   import Button from '$lib/components/ui/Button.svelte';
   import Dropdown from '$lib/components/ui/Dropdown.svelte';
@@ -12,7 +12,6 @@
   const AUTO_LOAD_PAGES = 2;
 
   let memories = $state<MemorySummary[]>([]);
-  let indexes = $state<MemorySummary[]>([]);
   let total = $state(0);
   let pageSize = $state(20);
   let currentPage = $state(1);
@@ -28,6 +27,7 @@
   let searchTerm = $state('');
   let repo = $state('');
   let provider = $state('');
+  let kind = $state('');
 
   let repoOptions = $state<string[]>([]);
   let providerOptions = $state<ProviderInfo[]>([]);
@@ -39,6 +39,12 @@
   const providerSelectOptions = $derived([
     { value: '', label: $t('memories.filterProvider') },
     ...providerOptions.map((p) => ({ value: p.id, label: p.label }))
+  ]);
+  const kindSelectOptions = $derived([
+    { value: '', label: $t('memories.filterKind') },
+    { value: 'topic', label: $t('memories.kindTopic') },
+    { value: 'session_summary', label: $t('memories.kindSessionSummary') },
+    { value: 'index', label: $t('memories.kindIndex') }
   ]);
 
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -63,10 +69,21 @@
     }
   }
 
+  function buildListFilters(page: number) {
+    return {
+      search: searchTerm,
+      repo,
+      provider,
+      kind: (kind || undefined) as MemoryKind | undefined,
+      include_index: kind ? undefined : true,
+      page,
+      page_size: pageSize
+    };
+  }
+
   async function loadFirstPage() {
     loading = true;
     loadingMore = false;
-    indexes = [];
     error = false;
     unauthorized = false;
     loadMoreError = false;
@@ -77,13 +94,9 @@
     controller = new AbortController();
     const id = ++requestID;
     try {
-      const res: MemoryListResult = await memoriesApi.list(
-        { search: searchTerm, repo, provider, page: 1, page_size: pageSize },
-        controller.signal
-      );
+      const res: MemoryListResult = await memoriesApi.list(buildListFilters(1), controller.signal);
       if (id !== requestID) return;
       memories = res.memories ?? [];
-      indexes = res.indexes ?? [];
       total = res.total ?? memories.length;
       currentPage = res.page ?? 1;
       pageSize = res.page_size ?? pageSize;
@@ -105,13 +118,7 @@
     const nextPage = currentPage + 1;
     const id = requestID;
     try {
-      const res: MemoryListResult = await memoriesApi.list({
-        search: searchTerm,
-        repo,
-        provider,
-        page: nextPage,
-        page_size: pageSize
-      });
+      const res: MemoryListResult = await memoriesApi.list(buildListFilters(nextPage));
       if (id !== requestID) return;
       const seen = new Set(memories.map((item) => item.public_id));
       memories = [...memories, ...(res.memories ?? []).filter((item) => !seen.has(item.public_id))];
@@ -207,16 +214,14 @@
       placeholder={$t('memories.filterProvider')}
       onchange={loadFirstPage}
     />
+    <Dropdown
+      bind:value={kind}
+      options={kindSelectOptions}
+      placeholder={$t('memories.filterKind')}
+      onchange={loadFirstPage}
+    />
   </div>
 
-  {#if indexes.length && !searchTerm}
-    <details>
-      <summary>{$t('memories.indexes')}</summary>
-      {#each indexes as item (item.public_id)}
-        <a href={`/memories/${item.public_id}`}>{item.repo} · {item.relative_path}</a>
-      {/each}
-    </details>
-  {/if}
   {#if loading}
     <div class="state"><Spinner /></div>
   {:else if unauthorized}

@@ -96,6 +96,7 @@
     "search": "搜索记忆…",
     "filterRepo": "全部仓库",
     "filterProvider": "全部来源",
+    "filterKind": "全部类型",
     "empty": "还没有同步的项目记忆。",
     "indexes": "项目索引",
     "openIndex": "打开索引",
