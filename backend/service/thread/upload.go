@@ -28,13 +28,14 @@ var attachmentURLPattern = regexp.MustCompile(`(?i)(?:https?://[^\s"'<>)]+|/atta
 var ErrMessageQuotaExceeded = errors.New("message quota exceeded")
 
 type UploadPayload struct {
-	Provider  string          `json:"provider"`
-	Thread    json.RawMessage `json:"thread"`
-	Repo      string          `json:"repo"`
-	RepoURL   string          `json:"repo_url"`
-	Branch    string          `json:"branch"`
-	SourceURL string          `json:"source_url"`
-	Labels    []string        `json:"labels"`
+	Provider        string          `json:"provider"`
+	Thread          json.RawMessage `json:"thread"`
+	Repo            string          `json:"repo"`
+	RepoURL         string          `json:"repo_url"`
+	RepoFromSession bool            `json:"repo_from_session"`
+	Branch          string          `json:"branch"`
+	SourceURL       string          `json:"source_url"`
+	Labels          []string        `json:"labels"`
 }
 
 type storedEnvMetadata struct {
@@ -358,6 +359,7 @@ func uploadClaudeCodeSnapshot(user *model.User, payload UploadPayload) (*model.T
 	if err != nil {
 		return nil, err
 	}
+	retainSessionRepo(&payload, existing)
 	if err := enforceMessageQuota(user, existing, model.ProviderClaudeCode, providerThreadID, len(snapshot.Messages)); err != nil {
 		return nil, err
 	}
@@ -465,6 +467,7 @@ func uploadCodexLikeSnapshot(user *model.User, payload UploadPayload, provider s
 	if err != nil {
 		return nil, err
 	}
+	retainSessionRepo(&payload, existing)
 	if err := enforceMessageQuota(user, existing, provider, providerThreadID, len(snapshot.Messages)); err != nil {
 		return nil, err
 	}
@@ -555,6 +558,12 @@ func softDeleteIfEmpty(stored *model.Thread, messageCount int) error {
 		return model.ThreadDB.SoftDelete(stored)
 	}
 	return nil
+}
+
+func retainSessionRepo(payload *UploadPayload, existing *model.Thread) {
+	if payload.RepoFromSession && existing != nil && existing.Repo != "" {
+		payload.Repo, payload.RepoURL = existing.Repo, existing.RepoURL
+	}
 }
 
 func threadRepoFacetChanged(existing *model.Thread, stored *model.Thread) bool {

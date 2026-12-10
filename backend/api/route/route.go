@@ -96,6 +96,8 @@ func RegisterWithConfig(router *gin.Engine, cfg Config) {
 			"id":                 stored.ID,
 			"provider":           stored.Provider,
 			"provider_thread_id": stored.ProviderThreadID,
+			"repo":               stored.Repo,
+			"repo_url":           stored.RepoURL,
 		})
 	}
 	listPluginThreads := func(c *gin.Context) {
