@@ -1,6 +1,6 @@
 <script lang="ts">
   import { renderMarkdown, highlightCode, type CodeTheme } from './markdown';
-  import { tick } from 'svelte';
+  import { mount, tick, unmount } from 'svelte';
 
   let {
     source,
@@ -25,6 +25,27 @@
   });
 
   $effect(() => {
+    void html;
+    const theme = codeTheme;
+    const blocks = container?.querySelectorAll<HTMLElement>('.code-block[data-lang="mermaid" i]');
+    if (!blocks?.length) return;
+    const diagrams: ReturnType<typeof mount>[] = [];
+    let cancelled = false;
+    void import('./MermaidDiagram.svelte').then(({ default: MermaidDiagram }) => {
+      if (cancelled) return;
+      for (const block of blocks) {
+        const body = block.querySelector<HTMLElement>('.code-body');
+        if (!body) continue;
+        diagrams.push(mount(MermaidDiagram, { target: block, props: { body, theme } }));
+      }
+    }).catch(() => { /* The original code block remains usable offline. */ });
+    return () => {
+      cancelled = true;
+      for (const diagram of diagrams) void unmount(diagram);
+    };
+  });
+
+  $effect(() => {
     // re-run when rendered html or theme changes
     void html;
     void codeTheme;
@@ -42,6 +63,7 @@
         const raw = code.textContent ?? '';
         if (block.dataset.raw === undefined) block.dataset.raw = raw;
         const lang = block.dataset.lang ?? '';
+        if (lang.toLowerCase() === 'mermaid') continue;
         const highlighted = await highlightCode(block.dataset.raw, lang, codeTheme);
         if (cancelled) return;
         body.innerHTML = highlighted;
@@ -70,8 +92,8 @@
 
   async function onCopy(button: HTMLElement) {
     const block = button.closest<HTMLElement>('.code-block');
-    const raw = block?.dataset.raw;
-    if (raw === undefined) return;
+    const raw = block?.dataset.raw ?? block?.querySelector('code')?.textContent;
+    if (raw == null) return;
     try {
       await navigator.clipboard.writeText(raw);
       if (button.dataset.icon === undefined) button.dataset.icon = button.innerHTML;
@@ -166,6 +188,10 @@
     border-radius: var(--radius-md);
     background: var(--color-bg-inset);
     overflow: hidden;
+  }
+
+  .markdown :global(.code-block[data-lang="mermaid" i]) {
+    position: relative;
   }
 
   .code-theme-dark :global(.code-block) {

@@ -17,6 +17,11 @@
     "confirm": "确认",
     "viewAll": "查看全部"
   },
+  "mermaid": {
+    "diagram": "图表",
+    "source": "源码",
+    "expand": "放大"
+  },
   "nav": {
     "threads": "对话",
     "memories": "记忆",

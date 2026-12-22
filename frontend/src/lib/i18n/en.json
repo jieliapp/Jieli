@@ -17,6 +17,11 @@
     "confirm": "Confirm",
     "viewAll": "View all"
   },
+  "mermaid": {
+    "diagram": "Diagram",
+    "source": "Source",
+    "expand": "Expand"
+  },
   "nav": {
     "threads": "Threads",
     "memories": "Memories",
