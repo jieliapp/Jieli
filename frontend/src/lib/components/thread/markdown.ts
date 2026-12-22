@@ -8,6 +8,68 @@ const md = new MarkdownIt({
   breaks: true
 });
 
+const mathDelimiters: Record<string, string> = { '$': '$', '$$': '$$', '\\(': '\\)', '\\[': '\\]' };
+
+// Standalone delimiters can enclose blank lines and Markdown-looking TeX rows.
+md.block.ruler.before('paragraph', 'math', (state, line, limit, silent) => {
+  const start = state.bMarks[line] + state.tShift[line];
+  const open = state.src.slice(start, state.eMarks[line]).trimEnd();
+  if (open !== '$$' && open !== '\\[') return false;
+  const close = mathDelimiters[open];
+  for (let row = line + 1; row < limit; row++) {
+    if (!state.isEmpty(row) && state.sCount[row] < state.blkIndent) return false;
+    const text = state.src.slice(state.bMarks[row] + state.tShift[row], state.eMarks[row]).trimEnd();
+    if (text === close) {
+      if (row === line + 1) return false;
+      if (silent) return true;
+      const token = state.push('math', 'span', 0);
+      token.content = state.getLines(line, row + 1, state.blkIndent, false).trim();
+      token.block = true;
+      state.line = row + 1;
+      return true;
+    }
+    if (text === open || /^(?:```|~~~)/.test(text)) return false;
+  }
+  return false;
+}, { alt: ['paragraph'] });
+
+// Capture TeX before Markdown consumes backslashes, underscores or emphasis.
+md.inline.ruler.before('escape', 'math', (state, silent) => {
+  const { src, pos, posMax } = state;
+  const dollar = src[pos] === '$';
+  if (!dollar && src[pos] !== '\\') return false;
+  const single = dollar && src[pos + 1] !== '$';
+  const open = single ? '$' : src.slice(pos, pos + 2);
+  const close = mathDelimiters[open];
+  if (!close) return false;
+  const display = open === '$$' || open === '\\[';
+  if (single && (src[pos - 1] === '$' || /\s/.test(src[pos + 1]))) return false;
+  const start = pos + close.length;
+  let end = start;
+  while (end < posMax && !src.startsWith(close, end)) {
+    if (src[end] === '`' || (!display && src[end] === '\n')) return false;
+    if (!dollar && src.startsWith(open, end)) return false;
+    end += src[end] === '\\' ? 2 : 1;
+  }
+  const next = end + close.length;
+  if (next > posMax || end === start) return false;
+  if (single && (/\s/.test(src[end - 1]) || /[\d$]/.test(src[next]))) return false;
+  // A price followed by prose can otherwise consume the next formula's opening $.
+  if (single && /\d/.test(src[start]) && /[，。；：、\p{Script=Han}×÷(（=+*/-]$/u.test(src[end - 1])) return false;
+  if (!silent) {
+    const token = state.push('math', 'span', 0);
+    token.content = src.slice(pos, next);
+    token.block = display;
+  }
+  state.pos = next;
+  return true;
+});
+
+md.renderer.rules.math = (tokens, index) => {
+  const { block, content } = tokens[index];
+  return `<span class="tex-${block ? 'display' : 'inline'}">${md.utils.escapeHtml(content)}</span>`;
+};
+
 const copyIcon =
   '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" aria-hidden="true">' +
   '<rect width="13" height="13" x="8" y="8" rx="2" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />' +

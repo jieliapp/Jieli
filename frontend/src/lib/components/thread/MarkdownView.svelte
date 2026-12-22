@@ -14,6 +14,17 @@
   let container = $state<HTMLDivElement>();
 
   $effect(() => {
+    void html;
+    const formulas = container?.querySelectorAll<HTMLElement>('.tex-inline, .tex-display');
+    if (!formulas?.length) return;
+    let cancelled = false;
+    void import('./math').then(({ typeset }) => {
+      if (!cancelled) typeset(formulas);
+    }).catch(() => { /* Keep the source visible if the chunk fails to load. */ });
+    return () => { cancelled = true; };
+  });
+
+  $effect(() => {
     // re-run when rendered html or theme changes
     void html;
     void codeTheme;
@@ -81,6 +92,13 @@
 <div class="markdown code-theme-{codeTheme}" bind:this={container}>{@html html}</div>
 
 <style>
+  .markdown :global(.tex-display) {
+    display: block;
+    overflow-x: auto;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
   .markdown > :global(:first-child) {
     margin-top: 0;
   }
