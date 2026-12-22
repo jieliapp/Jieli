@@ -1,26 +1,4 @@
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/JetBrainsMonoNerdFont-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/JetBrainsMonoNerdFont-Medium.ttf") format("truetype");
-  font-weight: 500 600;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/JetBrainsMonoNerdFont-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
+@import "@fontsource-variable/jetbrains-mono/index.css";
 
 :root {
   /* Color tokens — light-theme first.
@@ -74,10 +52,10 @@
   /* Typography */
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", "SF Mono",
+  --font-mono: "JetBrains Mono Variable", "JetBrainsMono Nerd Font", "Cascadia Mono", "Cascadia Code", "SF Mono",
     Menlo, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", Consolas,
     "Liberation Mono", monospace;
-  --font-code: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", "SF Mono",
+  --font-code: "JetBrains Mono Variable", "JetBrainsMono Nerd Font", "Cascadia Mono", "Cascadia Code", "SF Mono",
     Menlo, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", Consolas,
     "Liberation Mono", monospace;
   --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia,
