@@ -1,13 +1,8 @@
-<script module lang="ts">
-  const clock = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23'
-  });
-</script>
-
 <script lang="ts">
-  import { t } from '$lib/stores/locale';
+  import { locale, t } from '$lib/stores/locale';
   import { copyToClipboard } from '$lib/utils';
   import type { ThreadMessage } from '$lib/api/types';
+  import { formatMessageTime } from './message-time';
   import { messageMarkdown, type UserAnchor } from './normalize';
 
   let { message, user, id, question, readQuestion, onbookmark, saving }: {
@@ -20,9 +15,7 @@
     saving: boolean;
   } = $props();
 
-  const timestamp = $derived(message.timestamp_ms);
-  const date = $derived(typeof timestamp === 'number' && timestamp > 0 && Number.isFinite(new Date(timestamp).getTime())
-    ? clock.format(timestamp) : '');
+  const date = $derived(formatMessageTime(message.timestamp_ms, $locale));
   let open = $state(false);
   let above = $state(false);
   let more = $state<HTMLButtonElement>();
@@ -127,7 +120,7 @@
       </div>
     {/if}
   {/if}
-  {#if date}<time title={date}>{date.slice(11, 16)}</time>{/if}
+  {#if date}<time datetime={date.iso} title={date.title}>{date.label}</time>{/if}
   {#if feedback === 'error'}<span role="alert">{$t('detail.copyFailed')}</span>{/if}
 </div>
 

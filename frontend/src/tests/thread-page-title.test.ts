@@ -244,7 +244,7 @@ describe("thread detail browser title", () => {
     });
     const component = mount(ThreadPage, { target: document.body });
     try {
-      await vi.waitFor(() => expect(document.querySelector('time')?.textContent).toBe('14:28'));
+      await vi.waitFor(() => expect(document.querySelector('time')?.getAttribute('datetime')).toBe('2026-01-01T06:28:00.000Z'));
       const expectPlainNavigation = () => {
         expect(document.querySelectorAll('.popup-item')).toHaveLength(3);
         expect(document.querySelector('.filters, .star-slot, .bar-track.personal')).toBeNull();
