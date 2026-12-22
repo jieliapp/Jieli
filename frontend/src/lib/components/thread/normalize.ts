@@ -8,6 +8,7 @@ export type RenderUnit =
   | { kind: 'thinking'; text: string }
   | {
       kind: 'tool';
+      id?: string;
       name?: string;
       input: unknown;
       output?: string;
@@ -23,6 +24,7 @@ export interface Turn {
   role: 'user' | 'assistant' | 'tool';
   /** Index among user-question turns (text/image), -1 otherwise. */
   userIndex: number;
+  message?: ThreadMessage;
   units: RenderUnit[];
 }
 
@@ -135,7 +137,7 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
 
   messages.forEach((raw, i) => {
     const entry = entries?.[i];
-    const id = `turn-${entry?.position ?? i}`;
+    const id = `turn-${entry?.position ?? thread.message_positions?.[i] ?? i}`;
     if (!raw) {
       if (entry?.size !== undefined) turns.push({ id, role: 'assistant', userIndex: -1,
         units: [{ kind: 'deferred', position: entry.position, size: entry.size, compressed: entry.compressed }] });
@@ -161,6 +163,7 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
           const result = b.id ? resultsByID.get(b.id) : undefined;
           units.push({
             kind: 'tool',
+            id: b.id,
             name: b.name,
             input: b.input,
             output: result?.output,
@@ -189,7 +192,7 @@ export function normalizeMessages(thread: ThreadDetail, entries?: TranscriptEntr
       role === 'user' && units.some((u) => u.kind === 'text' || u.kind === 'image');
     const userIndex = isQuestion ? userCount++ : -1;
 
-    turns.push({ id, role, userIndex, units });
+    turns.push({ id, role, userIndex, units, message: raw });
   });
 
   return turns;
@@ -199,6 +202,18 @@ export interface UserAnchor {
   id: string;
   index: number;
   preview: string;
+  bookmarked?: boolean;
+}
+
+export function messageMarkdown(message: ThreadMessage): string {
+  return asBlocks(message.content).flatMap((block) => {
+    if (block.type === 'text') return [blockText(block)];
+    if (block.type === 'image') {
+      const url = (block as { source?: { url?: string } }).source?.url;
+      if (url) return [`![](${url})`];
+    }
+    return [];
+  }).join('\n\n');
 }
 
 function promptPreview(units: RenderUnit[]): string {

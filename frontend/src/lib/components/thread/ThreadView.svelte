@@ -2,8 +2,10 @@
   import { t } from '$lib/stores/locale';
   import { timeAgo } from '$lib/utils';
   import { normalizeMessages, userAnchors } from './normalize';
-  import { groupThreadBlocks } from './work-groups';
+  import { groupThreadBlocks, type ThreadBlock } from './work-groups';
   import MarkdownView from './MarkdownView.svelte';
+  import MessageActions from './MessageActions.svelte';
+  import MessageBody from './MessageBody.svelte';
   import WorkGroup from './WorkGroup.svelte';
   import type { ThreadDetail, TranscriptEntry } from '$lib/api/types';
   import type { RenderUnit, UserAnchor } from './normalize';
@@ -12,14 +14,20 @@
   let {
     thread,
     entries, expansion, footer, navigation, onnavigate, onend, hasMore = false, hasEarlier = false, loadingEarlier = false,
+    readQuestion, onbookmark, saving = false,
     pendingEnd = false,
     editableTitle = false,
     ontitlechange = undefined,
-    titleAction = undefined
+    titleAction = undefined,
+    targetTurn = '',
+    targetTool = ''
   }: {
     thread: ThreadDetail;
     entries?: TranscriptEntry[];
     navigation?: UserAnchor[];
+    readQuestion?: (anchor: UserAnchor) => Promise<string>;
+    onbookmark?: (anchor: UserAnchor) => void;
+    saving?: boolean;
     onnavigate?: (id: string) => void;
     onend?: () => void;
     pendingEnd?: boolean;
@@ -31,11 +39,28 @@
     editableTitle?: boolean;
     ontitlechange?: (title: string) => Promise<void> | void;
     titleAction?: Snippet;
+    targetTurn?: string;
+    targetTool?: string;
   } = $props();
 
   const turns = $derived(normalizeMessages(thread, entries));
   const anchors = $derived(navigation ?? userAnchors(turns));
   const anchorIds = $derived(new Set(anchors.map((anchor) => anchor.id)));
+  let onlyBookmarks = $state(false);
+  let tapped = $state('');
+  const bookmarks = $derived(anchors.filter(anchor => anchor.bookmarked));
+  const questions = $derived.by(() => {
+    // Both lists are ordered, but a page may start in the middle of an answer.
+    const result = new Map<string, UserAnchor>();
+    let index = 0;
+    for (const turn of turns) {
+      const position = Number(turn.id.slice(5));
+      while (index < anchors.length && Number(anchors[index].id.slice(5)) <= position) index++;
+      if (index > 0) result.set(turn.id, anchors[index - 1]);
+    }
+    return result;
+  });
+
   let windowOrigin = $state(0);
   const blocks = $derived(groupThreadBlocks(turns, windowOrigin));
 
@@ -90,6 +115,32 @@
     renderCount = expansion ? 1 : INITIAL_RENDER;
   });
 
+  function contentId(block: Extract<ThreadBlock, { kind: 'turn' }>) {
+    return block.id.endsWith('-content-0') ? block.turn.id : block.id;
+  }
+
+  let lastTarget = '';
+  $effect(() => {
+    const turn = targetTurn;
+    const tool = targetTool;
+    const key = `${thread.provider_thread_id}:${turn}:${tool}`;
+    if (onnavigate && !tool) return;
+    if (!turn && !tool) {
+      lastTarget = '';
+      return;
+    }
+    if (key === lastTarget) return;
+    const index = blocks.findIndex((block) => tool
+      ? block.kind === 'workGroup' && block.units.some((unit) => unit.kind === 'tool' && unit.id === tool)
+      : block.kind === 'turn' && contentId(block) === turn);
+    if (index < 0) return;
+    lastTarget = key;
+    renderCount = Math.max(renderCount, index + 1);
+    void tick().then(() => {
+      document.getElementById(tool ? `tool-${tool}` : turn)?.scrollIntoView({ block: 'center' });
+    });
+  });
+
   const requestIdle: (cb: () => void) => number =
     typeof requestIdleCallback === 'function'
       ? (cb) => requestIdleCallback(() => cb())
@@ -131,7 +182,7 @@
   export function resetWindow(position: number) { windowOrigin = position; renderCount = 1; }
 
   export async function reveal(id: string, signal?: AbortSignal) {
-    const index = blocks.findIndex((block) => block.kind === 'turn' && block.turn.id === id);
+    const index = blocks.findIndex((block) => block.kind === 'turn' && contentId(block) === id);
     if (index < 0) return;
     renderCount = Math.max(renderCount, index + 1);
     await tick();
@@ -140,7 +191,7 @@
     if (!target || !body.contains(target)) return;
     target.focus({preventScroll: true});
     target.scrollIntoView({behavior: 'instant', block: 'start'});
-    activeId = id;
+    activeId = questions.get(id.split('-content-')[0])?.id ?? id;
   }
 
   function jumpTo(id: string) {
@@ -259,31 +310,46 @@
   }
 </script>
 
+{#snippet star()}
+  <svg class="star" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+    <path d="m12 1 3.3 7 7.7 1-5.6 5.4 1.4 7.6-6.8-3.7L5.2 22l1.4-7.6L1 9l7.7-1Z" />
+  </svg>
+{/snippet}
+
 <div class="thread-view">
   {#if anchors.length > 0}
     <nav class="prompt-nav" aria-label={$t('detail.userMessages')}>
       <div class="nav-inner" class:mobile-open={mobileMenu}>
         <button class="mobile-nav" aria-label={$t('detail.userMessages')} aria-expanded={mobileMenu} onclick={() => mobileMenu = !mobileMenu}>☰</button>
-        <div class="bar-track">
+        <div class="bar-track" class:personal={!!onbookmark}>
           {#each anchors as anchor (anchor.id)}
             <button
               class="bar-item"
+              class:marked={!!onbookmark && !!anchor.bookmarked}
               class:active={anchor.id === activeId}
               onclick={() => jumpTo(anchor.id)}
-              aria-label={anchor.preview}
+              aria-label={onbookmark && anchor.bookmarked ? `${$t('detail.bookmarks')} · ${anchor.preview}` : anchor.preview}
               title={anchor.preview}
-            ></button>
+            >{#if onbookmark && anchor.bookmarked}{@render star()}{/if}</button>
           {/each}
         </div>
 
         <div class="prompt-popup" role="menu" onwheel={(event) => event.stopPropagation()}>
-          {#each anchors as anchor (anchor.id)}
+          {#if onbookmark}
+            <div class="filters">
+              <button aria-pressed={!onlyBookmarks} onclick={() => onlyBookmarks = false}>{$t('detail.all')} {anchors.length}</button>
+              <button aria-pressed={onlyBookmarks} onclick={() => onlyBookmarks = true}>{@render star()} {$t('detail.bookmarks')} {bookmarks.length}</button>
+            </div>
+            {#if onlyBookmarks && !bookmarks.length}<p>{$t('detail.noBookmarks')}</p>{/if}
+          {/if}
+          {#each onbookmark && onlyBookmarks ? bookmarks : anchors as anchor (anchor.id)}
             <button
               class="popup-item"
               class:active={anchor.id === activeId}
               onclick={() => jumpTo(anchor.id)}
               role="menuitem"
             >
+              {#if onbookmark}<span class="star-slot">{#if anchor.bookmarked}{@render star()}{/if}</span>{/if}
               <span class="popup-index">{anchor.index + 1}</span>
               <span class="popup-preview">{anchor.preview}</span>
             </button>
@@ -352,15 +418,22 @@
       <div class="earlier-status" role="status">{loadingEarlier ? $t('detail.loadingEarlier') : ''}</div>
     {/if}
 
-    <div bind:this={body} class="transcript-body">
+    <div bind:this={body} class="transcript-body" role="group" onpointerup={(event) => {
+      if (event.pointerType !== 'touch' || !(event.target instanceof Element) || event.target.closest('button, a')) return;
+      const id = event.target.closest('.msg')?.id ?? '';
+      tapped = tapped === id ? '' : id;
+    }}>
     {#each visibleBlocks as block (block.id)}
       {#if block.kind === 'workGroup'}
-        <div><WorkGroup units={block.units} keyFromEnd={Number(block.id.split('-')[1]) < windowOrigin} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} /></div>
+        <div><WorkGroup {targetTool} units={block.units} keyFromEnd={Number(block.id.split('-')[1]) < windowOrigin} bodyFor={(work) => work.kind === 'tool' ? toolBody(work.input, work.output) : work.text} /></div>
       {:else}
         {@const turn = block.turn}
-        <div id={turn.id} tabindex="-1" use:observePrompt class="msg msg-{turn.role}">
-          {#if turn.role === 'user' && turn.units.every((u) => u.kind === 'text' || u.kind === 'image')}
-            <div class="bubble">
+        {@const userBubble = turn.role === 'user' && turn.units.every((u) => u.kind === 'text' || u.kind === 'image')}
+        {@const id = contentId(block)}
+        {@const actionable = readQuestion && (userBubble || turn.role === 'assistant') && turn.units.some(u => u.kind === 'text' || u.kind === 'image')}
+        <div {id} tabindex="-1" use:observePrompt class="msg msg-{turn.role}" class:actionable class:tapped={tapped === id} class:deep-target={id === targetTurn}>
+          <MessageBody role={userBubble ? 'user' : 'assistant'}>
+            {#if userBubble}
               {#if imageUnits(turn.units).length}
                 <div class="attach-grid">
                   {#each imageUnits(turn.units) as unit, ui (`image-${ui}`)}
@@ -373,9 +446,7 @@
               {#each textUnits(turn.units) as unit, ui (`text-${ui}`)}
                 <MarkdownView source={unit.text} />
               {/each}
-            </div>
-          {:else}
-            <div class="assistant">
+            {:else}
               {#each turn.units as unit, ui (ui)}
                 {#if unit.kind === 'deferred' && expansion}
                   {@render expansion(unit.position, unit.size, !!unit.compressed)}
@@ -392,7 +463,10 @@
                   </button>
                 {/if}
               {/each}
-            </div>
+            {/if}
+          </MessageBody>
+          {#if actionable && turn.message}
+            <MessageActions message={turn.message} user={userBubble} {id} question={questions.get(turn.id)} {readQuestion} {onbookmark} {saving} />
           {/if}
         </div>
       {/if}
@@ -436,6 +510,12 @@
 {/if}
 
 <style>
+  .deep-target { animation: highlight 2.4s ease-out; border-radius: var(--radius-md); }
+  @keyframes highlight {
+    0%, 50% { background: var(--color-bg-hover); box-shadow: 0 0 0 5px var(--color-bg-hover); }
+    100% { background: transparent; box-shadow: none; }
+  }
+  .msg.actionable { margin-bottom: 0; }
   .thread-view {
     display: flex;
     justify-content: center;
@@ -491,6 +571,39 @@
     transition: width 0.15s ease, background 0.15s ease;
   }
 
+  .bar-item.marked { position: relative; background: var(--color-text-muted); }
+  .bar-track.personal { padding-left: 11px; width: 51px; flex-basis: 51px; }
+  .star { width: 12px; height: 12px; color: var(--color-text-muted); }
+  .bar-item .star { position: absolute; width: 7px; height: 7px; top: -2px; left: -10px; }
+  .star-slot { flex: 0 0 12px; display: inline-flex; align-self: center; }
+  .filters {
+    position: sticky;
+    top: calc(-1 * var(--space-2));
+    padding-top: var(--space-2);
+    margin-top: calc(-1 * var(--space-2));
+    background: var(--color-bg-elevated);
+    display: flex;
+    gap: 4px;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+    margin-bottom: 4px;
+  }
+  .filters button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: var(--radius-md);
+    border: 0;
+    padding: 6px;
+    font-size: .8rem;
+    background: transparent;
+    color: var(--color-text-muted);
+    cursor: pointer;
+  }
+  .filters button[aria-pressed=true] { background: var(--color-bg-hover); color: var(--color-text); }
+
   .bar-item.active {
     width: 32px;
     background: var(--color-text-subtle);
@@ -506,7 +619,7 @@
     display: none;
     flex-direction: column;
     gap: 2px;
-    width: min(280px, 40vw);
+    width: min(300px, 85vw);
     max-height: min(64vh, 520px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -537,11 +650,12 @@
   }
 
   .popup-item {
+    flex-shrink: 0;
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
     width: 100%;
-    padding: 0.38rem var(--space-3);
+    padding: 0.38rem var(--space-1);
     background: transparent;
     border: none;
     border-radius: var(--radius-md);
@@ -806,54 +920,6 @@
     margin-bottom: 2rem;
   }
 
-  .msg-user {
-    display: flex;
-    justify-content: flex-end;
-  }
-
-  .bubble {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    min-width: 0;
-    background: #e3e3e1;
-    border-radius: var(--radius-lg);
-    padding: 0.72rem 0.9rem;
-    max-width: min(560px, 78%);
-    color: #0b0c0b;
-    font-size: 0.85rem;
-    line-height: 1.46;
-  }
-
-  .bubble :global(.markdown > :first-child) {
-    margin-top: 0;
-  }
-
-  .bubble :global(.markdown) {
-    width: 100%;
-  }
-
-  .bubble :global(.markdown h1),
-  .bubble :global(.markdown h2),
-  .bubble :global(.markdown h3),
-  .bubble :global(.markdown h4) {
-    margin: 0.45rem 0 0.35rem;
-    font-size: 1em;
-    line-height: 1.35;
-  }
-
-  .bubble :global(.markdown > :last-child) {
-    margin-bottom: 0;
-  }
-
-  .assistant {
-    min-width: 0;
-    max-width: 100%;
-    margin: 0 auto;
-    font-size: 0.85rem;
-    line-height: 1.52;
-  }
-
   .attach-grid {
     display: flex;
     flex-wrap: wrap;
@@ -883,8 +949,8 @@
     background: var(--color-bg-inset);
   }
 
-  .assistant .attach-button,
-  .assistant .attach {
+  .msg :global(.assistant .attach-button),
+  .msg :global(.assistant .attach) {
     width: auto;
     height: auto;
     max-width: min(320px, 100%);
@@ -936,17 +1002,6 @@
     .thread-head h1 {
       grid-column: 2;
       font-size: 1.32rem;
-    }
-
-    .bubble {
-      max-width: min(620px, 84%);
-      font-size: 0.95rem;
-      line-height: 1.58;
-    }
-
-    .assistant {
-      font-size: 0.95rem;
-      line-height: 1.56;
     }
 
     .byline {

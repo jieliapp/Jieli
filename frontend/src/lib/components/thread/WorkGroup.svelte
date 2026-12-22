@@ -5,11 +5,25 @@
   import { formatToolOutputBlock } from './tool-output-format';
   import type { WorkUnit } from './work-groups';
 
-  let { units, bodyFor, keyFromEnd = false }: { units: WorkUnit[]; bodyFor: (unit: WorkUnit) => string; keyFromEnd?: boolean } = $props();
+  let { units, bodyFor, targetTool = '', keyFromEnd = false }: { units: WorkUnit[]; bodyFor: (unit: WorkUnit) => string; targetTool?: string; keyFromEnd?: boolean } = $props();
 
   let open = $state(false);
   let openItems = $state(new Set<number>());
 
+  let expandedTarget = '';
+  $effect(() => {
+    if (!targetTool) {
+      expandedTarget = '';
+      return;
+    }
+    if (targetTool === expandedTarget) return;
+    const index = units.findIndex((unit) => unit.kind === 'tool' && unit.id === targetTool);
+    if (index >= 0) {
+      expandedTarget = targetTool;
+      open = true;
+      openItems = new Set([keyFromEnd ? units.length - index : index]);
+    }
+  });
   function toggleItem(index: number) {
     const next = new Set(openItems);
     if (next.has(index)) {
@@ -211,7 +225,7 @@
       {#each units as unit, index (keyFromEnd ? units.length - index : index)}
         {@const itemKey = keyFromEnd ? units.length - index : index}
         {@const expandable = isExpandable(unit)}
-        <section class="item">
+        <section class="item" id={unit.kind === 'tool' && unit.id ? `tool-${unit.id}` : undefined} class:targeted={unit.kind === 'tool' && unit.id === targetTool && targetTool !== ''}>
           <button
             class="item-toggle"
             class:command-item={isCommandLabel(unit)}
@@ -296,6 +310,7 @@
 </div>
 
 <style>
+ .targeted{scroll-margin-top:100px;outline:2px solid var(--color-primary);outline-offset:4px;border-radius:var(--radius-md)}
   .work-group {
     margin: 1.2rem 0 1.7rem;
     max-width: 100%;

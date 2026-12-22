@@ -1036,13 +1036,13 @@ func writeThreadMessageChanges(threadID int64, changedRows []*model.ThreadMessag
 	if len(changedRows) == 0 && len(removedRows) == 0 {
 		return nil
 	}
-	prompts := []promptAnchor{}
+	prompts := promptIndex{counts: make(map[string]int)}
 	for position, message := range messages {
 		if strings.EqualFold(message.Role, "user") || strings.EqualFold(message.Role, "human") {
-			prompts = appendPrompt(prompts, position, message.Content)
+			prompts.add(position, message.MessageID, message.Content)
 		}
 	}
-	encoded, err := json.Marshal(prompts)
+	encoded, err := json.Marshal(prompts.anchors)
 	if err != nil {
 		return err
 	}

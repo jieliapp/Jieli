@@ -125,6 +125,18 @@
     "end": "已经到底了"
   },
   "detail": {
+    "more": "更多操作",
+    "bookmark": "加入收藏",
+    "unbookmark": "取消收藏",
+    "copyLink": "复制链接",
+    "copyPair": "复制本轮问答",
+    "all": "全部",
+    "bookmarks": "收藏",
+    "noBookmarks": "暂无收藏",
+    "question": "提问",
+    "answer": "回答",
+    "copyFailed": "复制失败",
+
     "loadMore": "加载更多消息",
     "expandMessage": "加载完整消息",
     "loadingEarlier": "正在加载更早的消息…",

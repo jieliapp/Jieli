@@ -34,7 +34,9 @@
     <div class="shared-head">
       <Badge tone="neutral">{$t('shared.readOnly')}</Badge>
     </div>
-    <PagedThreadView thread={first.thread} {first} {resource} />
+    {#key $page.url.search}
+      <PagedThreadView thread={first.thread} {first} {resource} targetTurn={$page.url.searchParams.get('turn') ?? ''} />
+    {/key}
   {/if}
 </div>
 

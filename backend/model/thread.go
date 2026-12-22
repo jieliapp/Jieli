@@ -140,3 +140,15 @@ func SumThreadMessageCountByUser(userID int64) (int, error) {
 	}
 	return int(*total), nil
 }
+
+var PromptBookmarkDB *thing.Thing[*PromptBookmark]
+
+// PromptBookmark belongs to the reader, independently of the thread owner.
+type PromptBookmark struct {
+	thing.BaseModel
+	ThreadID  int64  `db:"thread_id,unique:uniq_prompt_bookmark"`
+	UserID    int64  `db:"user_id,unique:uniq_prompt_bookmark"`
+	PromptKey string `db:"prompt_key,unique:uniq_prompt_bookmark"`
+}
+
+func (PromptBookmark) TableName() string { return "prompt_bookmarks" }

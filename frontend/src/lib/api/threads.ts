@@ -44,7 +44,7 @@ export const threadsApi = {
 
   facets: () => api.get<ThreadFacets>('/threads/facets'),
 
-  detail: (id: number | string) => api.get<ThreadDetail>(`/threads/${id}`),
+  detail: (id: number | string, signal?: AbortSignal) => api.get<ThreadDetail>(`/threads/${id}`, undefined, signal),
 
   shared: (slug: string) => api.get<ThreadDetail>(`/share/${slug}`),
 
@@ -55,7 +55,10 @@ export const threadsApi = {
     api.get<TranscriptPage>(`${resource}/messages`, { ...cursor, revision }, signal),
 
   prompts: (resource: string, revision: string, signal: AbortSignal) =>
-    api.get<{position: number; preview: string}[]>(`${resource}/messages/prompts`, { revision }, signal),
+    api.get<{position: number; preview: string; bookmarked?: boolean}[]>(`${resource}/messages/prompts`, { revision }, signal),
+
+  bookmark: (resource: string, revision: string, position: number, bookmarked: boolean) =>
+    api.put<boolean>(`${resource}/bookmark`, { revision, position, bookmarked }),
 
   message: (resource: string, position: number, revision: string, signal?: AbortSignal) =>
     api.get<ThreadMessage>(`${resource}/messages/${position}`, { revision }, signal),

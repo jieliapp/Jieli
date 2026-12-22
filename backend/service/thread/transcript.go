@@ -91,7 +91,7 @@ func ReadTranscript(ctx context.Context, request TranscriptRequest) (any, error)
 	}
 	var result any
 	if request.Prompts {
-		result, err = readPromptIndex(ctx, id, revision)
+		result, err = readerPrompts(ctx, id, revision, request.UserID)
 		if err != nil {
 			return nil, err
 		}

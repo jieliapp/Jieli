@@ -73,7 +73,7 @@ func InitSQLite(path string) error {
 		_ = adapter.Close()
 		return err
 	}
-	if err := thing.AutoMigrate(&SiteSettings{}, &EmailToken{}, &User{}, &Subscription{}, &Thread{}, &ThreadMessage{}, &ThreadLabel{}, &DailyActivity{}, &Attachment{}, &ThreadAttachment{}, &Memory{}); err != nil {
+	if err := thing.AutoMigrate(&SiteSettings{}, &EmailToken{}, &User{}, &Subscription{}, &Thread{}, &ThreadMessage{}, &PromptBookmark{}, &ThreadLabel{}, &DailyActivity{}, &Attachment{}, &ThreadAttachment{}, &Memory{}); err != nil {
 		_ = adapter.Close()
 		return err
 	}
@@ -174,6 +174,10 @@ func initModelHandles() error {
 	if err != nil {
 		return err
 	}
+	PromptBookmarkDB, err = thing.Use[*PromptBookmark]()
+	if err != nil {
+		return err
+	}
 	ThreadLabelDB, err = thing.Use[*ThreadLabel]()
 	if err != nil {
 		return err
@@ -202,6 +206,7 @@ func resetModelHandles() {
 	SubscriptionDB = nil
 	ThreadDB = nil
 	ThreadMessageDB = nil
+	PromptBookmarkDB = nil
 	ThreadLabelDB = nil
 	DailyActivityDB = nil
 	AttachmentDB = nil

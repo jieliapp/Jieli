@@ -17,9 +17,11 @@
   const resource = $derived(`/threads/${encodeURIComponent($page.params.id ?? '')}`);
   let loading = $state(true);
   let status = $state<'ok' | 'notfound' | 'unauthorized' | 'error'>('ok');
+  let requestVersion = 0;
   const canEdit = $derived(Boolean(thread && $session.user && thread.owner?.username === $session.user.username));
 
   async function load(path: string, signal: AbortSignal) {
+    ++requestVersion;
     if (path.endsWith('.md') || path.endsWith('.json')) {
       location.href = path;
       return;
@@ -47,7 +49,10 @@
     if (!thread) return;
     const next = title.trim();
     if (!next || next === thread.title) return;
-    const updated = await threadsApi.updateMeta(thread.id, { title: next });
+    const id = thread.id;
+    const version = requestVersion;
+    const updated = await threadsApi.updateMeta(id, { title: next });
+    if (version !== requestVersion || thread?.id !== id) return;
     thread = { ...thread, title: updated.title };
   }
 
@@ -80,11 +85,13 @@
     </div>
   {:else if thread && first}
     <div class="detail-grid">
-      <PagedThreadView {thread} {first} {resource} editableTitle={canEdit} ontitlechange={saveTitle}>
+      {#key $page.url.search}
+      <PagedThreadView {thread} {first} {resource} targetTurn={$page.url.searchParams.get('turn') ?? ''} targetTool={$page.url.searchParams.get('tool') ?? ''} editableTitle={canEdit} ontitlechange={saveTitle}>
         {#snippet titleAction()}
           <ThreadSidebar thread={thread as ThreadDetail} readonly={!canEdit} onchange={(next) => (thread = next)} mobile />
         {/snippet}
       </PagedThreadView>
+      {/key}
       <ThreadSidebar bind:thread readonly={!canEdit} />
     </div>
   {/if}

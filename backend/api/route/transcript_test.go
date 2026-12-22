@@ -2,6 +2,7 @@ package route_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/jieliapp/jieli/backend/api/route"
 	"github.com/jieliapp/jieli/backend/model"
 	authservice "github.com/jieliapp/jieli/backend/service/auth"
+	"github.com/jieliapp/jieli/backend/service/thread"
 )
 
 func TestTranscriptCursorIsBoundToOwnerAndUpload(t *testing.T) {
@@ -67,6 +69,35 @@ func TestTranscriptCursorIsBoundToOwnerAndUpload(t *testing.T) {
 	if !strings.Contains(string(read("T-collision/messages/prompts"+query, alice, 200)), `"preview":"alice"`) {
 		t.Fatal("missing uploaded prompt")
 	}
+	bookmark := func(cookie *http.Cookie, position int, enabled bool, status int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"position":%d,"revision":%q,"bookmarked":%t}`, position, first.Data.Revision, enabled)
+		req := httptest.NewRequest("PUT", "/web/api/threads/T-collision/bookmark", strings.NewReader(body))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("bookmark returned %d want %d", rec.Code, status)
+		}
+	}
+	checkBookmark := func(want bool) {
+		t.Helper()
+		data := read("T-collision/messages/prompts"+query, alice, 200)
+		if strings.Contains(string(data), `"bookmarked":true`) != want {
+			t.Fatalf("unexpected bookmarks: %s", data)
+		}
+	}
+	bookmark(nil, 0, true, 401)
+	bookmark(bob, 0, true, 409)
+	bookmark(alice, 1, true, 404)
+	bookmark(alice, 0, true, 200)
+	bookmark(alice, 0, true, 200)
+	checkBookmark(true)
+	bookmark(alice, 0, false, 200)
+	checkBookmark(false)
+	bookmark(alice, 0, true, 200)
 	read("T-collision/messages/prompts"+query, bob, 409)
 	if !strings.Contains(string(read("T-collision/messages/0"+query, alice, 200)), "alice") {
 		t.Fatal("missing owner's message")
@@ -74,6 +105,7 @@ func TestTranscriptCursorIsBoundToOwnerAndUpload(t *testing.T) {
 	read(strconv.FormatInt(first.Data.Thread.ID, 10)+"/messages", bob, 404)
 	read("T-collision/messages/0"+query, bob, 409)
 	uploadThread(t, router, key, "T-collision", "changed", "replacement", "repo", "reader")
+	bookmark(alice, 0, false, 409)
 	read("T-collision/messages/0"+query, alice, 409)
 	read("T-collision/messages/prompts"+query, alice, 409)
 	read("T-collision/messages"+query+"&from=0", alice, 409)
@@ -81,6 +113,8 @@ func TestTranscriptCursorIsBoundToOwnerAndUpload(t *testing.T) {
 	if err := json.Unmarshal(read("T-collision/messages", alice, 200), &first); err != nil {
 		t.Fatal(err)
 	}
+	query = "?revision=" + url.QueryEscape(first.Data.Revision)
+	checkBookmark(false)
 	if !strings.Contains(string(read("T-collision/messages/prompts?revision="+url.QueryEscape(first.Data.Revision), alice, 200)), `"preview":"replacement"`) {
 		t.Fatal("index retained replaced prompt")
 	}
@@ -214,6 +248,12 @@ func TestPagedTranscriptPreservesSparseOversizeMessagesAndAccess(t *testing.T) {
 	if page.Thread == nil || page.Revision == "" || len(page.Entries) != 2 || page.Entries[0].Position != 0 || page.Entries[1].Position != 4 || page.Entries[1].Message != nil || page.Entries[1].Size != len(large) || page.NextAfter == nil || *page.NextAfter != 4 {
 		t.Fatalf("wrong initial page: %+v", page)
 	}
+	var detail struct {
+		Positions []int `json:"message_positions"`
+	}
+	if err := json.Unmarshal(get("threads/T-pages", 200), &detail); err != nil || len(detail.Positions) != 3 || detail.Positions[2] != 9 {
+		t.Fatalf("tool link lost sparse positions: %v, %v", detail, err)
+	}
 	rev := "revision=" + url.QueryEscape(page.Revision)
 	if got := string(get("share/sample/messages/prompts?"+rev, 200)); got != `[{"position":0,"preview":"start"},{"position":9,"preview":"Image attachment"}]` {
 		t.Fatal("historical prompt index", got)
@@ -264,4 +304,83 @@ func TestPagedTranscriptPreservesSparseOversizeMessagesAndAccess(t *testing.T) {
 	get("share/sample/messages/prompts?"+rev, 404)
 	get(expansion, 404)
 	get("threads/T-pages/messages", 404)
+}
+
+func TestPromptBookmarksFollowResyncedQuestionsAndStayPersonal(t *testing.T) {
+	t.Cleanup(closeModelDB(t))
+	if err := model.InitSQLite(filepath.Join(t.TempDir(), "bookmarks.db")); err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	route.RegisterWithConfig(router, route.Config{SessionSecret: "bookmark-test"})
+	create := func(name string) (*model.User, *http.Cookie) {
+		t.Helper()
+		user := &model.User{Username: name, GitHubID: name, APIKeyHash: name}
+		if err := model.UserDB.Save(user); err != nil {
+			t.Fatal(err)
+		}
+		token, err := middleware.NewSessionCookie(user.ID, "bookmark-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return user, &http.Cookie{Name: middleware.SessionCookieName, Value: token}
+	}
+	owner, alice := create("alice")
+	_, bob := create("bob")
+	upload := func(messages string) string {
+		t.Helper()
+		raw := json.RawMessage(`{"id":"T-move","title":"questions","messages":[` + messages + `]}`)
+		stored, err := thread.UploadThreadSnapshot(owner, thread.UploadPayload{Provider: model.ProviderCodex, Thread: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored.Visibility = "unlisted"
+		stored.ShareSlug = "shared-questions"
+		if err := model.ThreadDB.Save(stored); err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest("GET", "/web/api/threads/T-move/messages", nil))
+		var result struct{ Data struct{ Revision string } }
+		if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || result.Data.Revision == "" {
+			t.Fatal(rec.Body.String())
+		}
+		return result.Data.Revision
+	}
+	revision := upload(`{"role":"user","message_id":"line-1","content":"same"},{"role":"assistant","content":"answer"},{"role":"user","message_id":"line-3","content":"same"}`)
+	for pos, status := range map[int]int{1: 404, 2: 200} {
+		body := fmt.Sprintf(`{"position":%d,"bookmarked":true,"revision":%q}`, pos, revision)
+		req := httptest.NewRequest("PUT", "/web/api/threads/T-move/bookmark", strings.NewReader(body))
+		req.AddCookie(bob)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("position %d: %d %s", pos, rec.Code, rec.Body.String())
+		}
+	}
+	revision = upload(`{"role":"user","content":"inserted"},{"role":"user","message_id":"line-2","content":"same"},{"role":"user","content":"[Context automatically compacted]"},{"role":"user","message_id":"line-4","content":"same","timestamp_ms":123456789}`)
+	check := func(path string, cookie *http.Cookie, want int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/web/api/"+path+"/messages/prompts?revision="+url.QueryEscape(revision), nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		var data struct {
+			Data []struct {
+				Position   int
+				Bookmarked bool
+			}
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil || len(data.Data) != 3 {
+			t.Fatal(rec.Body.String())
+		}
+		for _, p := range data.Data {
+			if p.Bookmarked != (p.Position == want) {
+				t.Fatalf("%s expected mark at %d, got %s", path, want, rec.Body.String())
+			}
+		}
+	}
+	check("threads/T-move", bob, 3)
+	check("threads/T-move", alice, -1)
+	check("share/shared-questions", bob, -1)
 }

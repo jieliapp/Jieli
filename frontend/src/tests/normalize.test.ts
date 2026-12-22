@@ -111,6 +111,7 @@ describe('normalizeMessages', () => {
     expect(turns).toHaveLength(1);
     expect(turns[0].units[0]).toEqual({
       kind: 'tool',
+      id: 'tu-1',
       name: 'Bash',
       input: { cmd: 'ls' },
       output: 'file.txt',
@@ -136,6 +137,7 @@ describe('normalizeMessages', () => {
     expect(turns).toHaveLength(1);
     expect(turns[0].units[0]).toEqual({
       kind: 'tool',
+      id: 'tool-1',
       name: 'Glob',
       input: { filepattern: '**/*_test.go', limit: 20 },
       output: 'backend/service/thread/upload_test.go',
@@ -166,6 +168,7 @@ describe('normalizeMessages', () => {
 
     expect(turns[0].units[0]).toEqual({
       kind: 'tool',
+      id: 'tool-1',
       name: 'Bash',
       input: { cmd: 'npm test' },
       output: 'tests failed',

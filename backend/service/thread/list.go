@@ -119,6 +119,7 @@ type Detail struct {
 	WorkingDirectory string          `json:"working_directory,omitempty"`
 	SourceURL        string          `json:"source_url"`
 	Messages         json.RawMessage `json:"messages"`
+	MessagePositions []int           `json:"message_positions,omitempty"`
 	Mode             string          `json:"mode"`
 	Model            string          `json:"model,omitempty"`
 	ReasoningEffort  string          `json:"reasoning_effort"`
@@ -651,6 +652,7 @@ func hardDeleteThread(stored *model.Thread) error {
 		for _, statement := range []string{
 			"DELETE FROM thread_message_revisions WHERE thread_id = ?",
 			"DELETE FROM thread_prompt_indexes WHERE thread_id = ?",
+			"DELETE FROM prompt_bookmarks WHERE thread_id = ?",
 			"DELETE FROM thread_messages WHERE thread_id = ?",
 			"DELETE FROM thread_labels WHERE thread_id = ?",
 			"DELETE FROM thread_attachments WHERE thread_id = ?",
@@ -659,7 +661,7 @@ func hardDeleteThread(stored *model.Thread) error {
 				return err
 			}
 		}
-		tx.Touch("thread_messages", "thread_labels", "thread_attachments")
+		tx.Touch("thread_messages", "thread_message_revisions", "thread_prompt_indexes", "prompt_bookmarks", "thread_labels", "thread_attachments")
 		threads, err := thing.UseTx[*model.Thread](tx)
 		if err != nil {
 			return err
@@ -1159,6 +1161,7 @@ func detailWithPayload(stored *model.Thread, labels []string, payload threadMess
 		WorkingDirectory: workingDirectoryForThread(stored),
 		SourceURL:        stored.SourceURL,
 		Messages:         payload.Messages,
+		MessagePositions: payload.Positions,
 		Mode:             stored.AgentMode,
 		Model:            modelForThread(stored),
 		ReasoningEffort:  stored.ReasoningEffort,
@@ -1312,6 +1315,7 @@ func orderedThreadMessages(threadID int64) ([]*model.ThreadMessage, error) {
 }
 
 type threadMessagePayload struct {
+	Positions      []int
 	Messages       json.RawMessage
 	ContextPercent *float64
 	ContextWindow  *int
@@ -1319,6 +1323,7 @@ type threadMessagePayload struct {
 }
 
 type cachedThreadMessagePayload struct {
+	positions      []int
 	db             *sql.DB
 	messageCount   int
 	threadV        int64
@@ -1380,6 +1385,14 @@ func threadMessagePayloadForThread(stored *model.Thread) (threadMessagePayload, 
 		ContextWindow:  contextWindow,
 		Stats:          changeStatsForStoredThread(stored, messages),
 	}
+	// Full-detail tool links must use the same anchors as the paginated index.
+	// Dense transcripts already have the correct array offsets.
+	if len(messages) > 0 && messages[len(messages)-1].Position != len(messages)-1 {
+		payload.Positions = make([]int, len(messages))
+		for i, message := range messages {
+			payload.Positions[i] = message.Position
+		}
+	}
 	if stored.MessageCount > longThreadMessagesCacheThreshold {
 		storeThreadMessagePayload(stored, payload)
 	}
@@ -1407,6 +1420,7 @@ func (cache *threadMessagePayloadCache) load(db *sql.DB, stored *model.Thread) (
 
 	return threadMessagePayload{
 		Messages:       append(json.RawMessage(nil), cached.messages...),
+		Positions:      append([]int(nil), cached.positions...),
 		ContextPercent: cloneFloat64Ptr(cached.contextPercent),
 		ContextWindow:  cloneIntPtr(cached.contextWindow),
 		Stats:          cached.stats,
@@ -1418,7 +1432,7 @@ func storeThreadMessagePayload(stored *model.Thread, payload threadMessagePayloa
 }
 
 func (cache *threadMessagePayloadCache) store(db *sql.DB, stored *model.Thread, payload threadMessagePayload) {
-	sizeBytes := int64(len(payload.Messages))
+	sizeBytes := int64(len(payload.Messages) + 8*len(payload.Positions))
 	cache.Lock()
 	defer cache.Unlock()
 	cache.removeLocked(stored.ID)
@@ -1431,6 +1445,7 @@ func (cache *threadMessagePayloadCache) store(db *sql.DB, stored *model.Thread, 
 		threadV:        stored.ThreadV,
 		updatedAtUnix:  stored.UpdatedAt.UnixNano(),
 		messages:       append(json.RawMessage(nil), payload.Messages...),
+		positions:      append([]int(nil), payload.Positions...),
 		contextPercent: cloneFloat64Ptr(payload.ContextPercent),
 		contextWindow:  cloneIntPtr(payload.ContextWindow),
 		stats:          payload.Stats,

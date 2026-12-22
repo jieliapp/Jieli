@@ -138,6 +138,7 @@ export interface ThreadDetail extends ThreadSummary {
   reasoning_effort?: string;
   summary_stats?: Record<string, unknown>;
   messages: ThreadMessage[];
+  message_positions?: number[];
   mode?: string;
   model?: string;
   workspace_root?: string;
