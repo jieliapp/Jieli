@@ -42,6 +42,10 @@ function wantsBrowserHTML(accept: string | string[] | undefined, userAgent: stri
 
 export default defineConfig({
   plugins: [jieliThreadAgentHint(), sveltekit()],
+  build: {
+    // Production CSP permits same-origin font files only, including small subsets.
+    assetsInlineLimit: (file) => file.endsWith('.woff2') ? false : undefined
+  },
   server: {
     proxy: {
       '/web/api': {
