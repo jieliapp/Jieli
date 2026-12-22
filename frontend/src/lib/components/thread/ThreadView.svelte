@@ -12,6 +12,7 @@
   let {
     thread,
     entries, expansion, footer, navigation, onnavigate, onend, hasMore = false, hasEarlier = false, loadingEarlier = false,
+    pendingEnd = false,
     editableTitle = false,
     ontitlechange = undefined,
     titleAction = undefined
@@ -21,6 +22,7 @@
     navigation?: UserAnchor[];
     onnavigate?: (id: string) => void;
     onend?: () => void;
+    pendingEnd?: boolean;
     hasMore?: boolean;
     hasEarlier?: boolean;
     loadingEarlier?: boolean;
@@ -47,7 +49,7 @@
   const visibleBlocks = $derived(blocks.slice(0, renderCount));
 
   let body: HTMLDivElement;
-  export function nearEdge(up: boolean, margin = 0.5) {
+  export function nearEdge(up: boolean, margin = up ? 0.5 : 2) {
     const bounds = body.getBoundingClientRect();
     return up ? bounds.top > -window.innerHeight * margin : renderCount >= blocks.length && bounds.bottom < window.innerHeight * (1 + margin);
   }
@@ -107,7 +109,7 @@
       if (!sentinel) return;
       const observer = new IntersectionObserver(([entry]) => {
         if (entry.isIntersecting) renderCount = Math.min(current + 5, total);
-      }, { rootMargin: '100% 0px' });
+      }, { rootMargin: '100% 0px 200%' });
       observer.observe(sentinel);
       return () => observer.disconnect();
     }
@@ -400,16 +402,26 @@
     {#if footer && renderCount >= blocks.length}{@render footer()}{/if}
   </article>
 
-  {#if hasMore || showScrollBottom}
+  {#if pendingEnd || hasMore || showScrollBottom}
     <button
       class="scroll-bottom"
       type="button"
-      aria-label="Scroll to latest message"
-      title="Scroll to latest message"
+      disabled={pendingEnd}
+      aria-busy={pendingEnd}
+      aria-label={pendingEnd ? $t('common.loading') : 'Scroll to latest message'}
+      title={pendingEnd ? $t('common.loading') : 'Scroll to latest message'}
       onclick={scrollToBottom}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 5v14m0 0 7-7m-7 7-7-7" />
+        {#if pendingEnd}
+          <g fill="currentColor" stroke="none">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </g>
+        {:else}
+          <path d="M12 5v14m0 0 7-7m-7 7-7-7" />
+        {/if}
       </svg>
     </button>
   {/if}
@@ -595,7 +607,9 @@
     transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
   }
 
-  .scroll-bottom:hover {
+  .scroll-bottom:disabled { cursor: progress; }
+
+  .scroll-bottom:enabled:hover {
     transform: translateX(-50%) translateY(-1px);
     background: var(--color-bg-elevated);
     box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);

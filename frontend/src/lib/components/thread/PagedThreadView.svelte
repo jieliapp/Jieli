@@ -161,7 +161,7 @@
   ontouchstart={(event) => { touchY = event.touches[0].clientY; }}
   ontouchmove={(event) => { const next = event.touches[0].clientY; intent(touchY - next, event.target); touchY = next; }} />
 
-<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} onend={() => navigate()} hasMore={after !== null && !pendingEnd && !stopped && !retry} hasEarlier={before !== null} loadingEarlier={busy === 'earlier' && !stopped} {editableTitle} {ontitlechange} {titleAction}>
+<ThreadView bind:this={view} {thread} {entries} {navigation} onnavigate={navigate} onend={() => navigate()} pendingEnd={pendingEnd && !stopped} hasMore={after !== null && !stopped && !retry} hasEarlier={before !== null} loadingEarlier={busy === 'earlier' && !stopped} {editableTitle} {ontitlechange} {titleAction}>
   {#snippet expansion(position: number, size: number, compressed: boolean)}
     <button class="reader-action" disabled={!!busy || !!stopped} onclick={() => expand(position)}>
       {$t('detail.expandMessage')} ({(size / 1048576).toFixed(2)} MiB{compressed ? ' · zstd' : ''})

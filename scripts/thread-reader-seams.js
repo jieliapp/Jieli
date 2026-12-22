@@ -69,19 +69,27 @@ async (page) => {
     await page.reload();
     await page.locator('.msg').first().waitFor();
     const jump = page.getByRole('button', {name: 'Scroll to latest message'});
-    const clickDownArrow = async () => {
+    const clickDownArrow = async (tail) => {
       await page.mouse.move(300, 450);
       for (let attempt = 0; attempt < 6 && !await jump.isVisible(); attempt++) {
         await page.mouse.wheel(0, 330);
         await pause();
       }
       await jump.click({timeout: 3000});
+      if (tail) {
+        await tail.requested;
+        try {
+          const loading = page.locator('.scroll-bottom[aria-busy="true"]');
+          assert(await loading.isVisible() && await loading.isDisabled(), 'missing busy button during tail request');
+        } finally { tail.resume(); }
+      }
       await page.waitForFunction(() => {
         const rect = document.querySelector('#turn-520')?.getBoundingClientRect();
         return rect && rect.top >= 0 && rect.bottom <= window.innerHeight + 1;
       }, undefined, {timeout: 3000});
     };
-    await clickDownArrow();
+    await clickDownArrow(await holdEarlier('end'));
+    assert(!await page.locator('.scroll-bottom[aria-busy="true"]').count(), 'still busy after jump');
     assert(pages.join(',') === ',before=end', `jump did not seek directly to the tail: ${pages}`);
     for (const first of [321, 221]) {
       await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
