@@ -245,6 +245,11 @@ describe("thread detail browser title", () => {
     const component = mount(ThreadPage, { target: document.body });
     try {
       await vi.waitFor(() => expect(document.querySelector('time')?.textContent).toBe('14:28'));
+      const expectPlainNavigation = () => {
+        expect(document.querySelectorAll('.popup-item')).toHaveLength(3);
+        expect(document.querySelector('.filters, .star-slot, .bar-track.personal')).toBeNull();
+      };
+      expectPlainNavigation();
       document.querySelector<HTMLButtonElement>('#turn-101 button[aria-expanded]')!.click();
       await vi.waitFor(() => expect(document.querySelector('.msg [role=menuitem]')).toBeTruthy());
       document.querySelector<HTMLButtonElement>('.msg [role=menuitem]')!.click();
@@ -261,6 +266,14 @@ describe("thread detail browser title", () => {
       expect(pair).toContain('Full **question**');
       expect(pair).toContain('Start\n\n**End**');
       expect(pair).not.toContain('hidden');
+      for (const enabled of [false, true]) {
+        apiMocks.bookmark.mockResolvedValueOnce(enabled);
+        document.querySelector<HTMLButtonElement>('#turn-102 button[aria-expanded]')!.click();
+        await vi.waitFor(() => expect(document.querySelector('.msg [role=menuitem]')).toBeTruthy());
+        document.querySelector<HTMLButtonElement>('.msg [role=menuitem]')!.click();
+        if (!enabled) await vi.waitFor(expectPlainNavigation);
+        else await vi.waitFor(() => expect(document.querySelector('.filters button[aria-pressed=true]')?.textContent).toMatch(/All|全部/));
+      }
     } finally {
       await unmount(component);
     }

@@ -49,6 +49,11 @@
   let onlyBookmarks = $state(false);
   let tapped = $state('');
   const bookmarks = $derived(anchors.filter(anchor => anchor.bookmarked));
+  const showBookmarks = $derived(!!onbookmark && bookmarks.length > 0);
+  $effect(() => {
+    if (!showBookmarks) onlyBookmarks = false;
+  });
+
   const questions = $derived.by(() => {
     // Both lists are ordered, but a page may start in the middle of an answer.
     const result = new Map<string, UserAnchor>();
@@ -321,7 +326,7 @@
     <nav class="prompt-nav" aria-label={$t('detail.userMessages')}>
       <div class="nav-inner" class:mobile-open={mobileMenu}>
         <button class="mobile-nav" aria-label={$t('detail.userMessages')} aria-expanded={mobileMenu} onclick={() => mobileMenu = !mobileMenu}>☰</button>
-        <div class="bar-track" class:personal={!!onbookmark}>
+        <div class="bar-track" class:personal={showBookmarks}>
           {#each anchors as anchor (anchor.id)}
             <button
               class="bar-item"
@@ -334,22 +339,21 @@
           {/each}
         </div>
 
-        <div class="prompt-popup" role="menu" onwheel={(event) => event.stopPropagation()}>
-          {#if onbookmark}
+        <div class="prompt-popup" class:personal={showBookmarks} role="menu" onwheel={(event) => event.stopPropagation()}>
+          {#if showBookmarks}
             <div class="filters">
               <button aria-pressed={!onlyBookmarks} onclick={() => onlyBookmarks = false}>{$t('detail.all')} {anchors.length}</button>
               <button aria-pressed={onlyBookmarks} onclick={() => onlyBookmarks = true}>{@render star()} {$t('detail.bookmarks')} {bookmarks.length}</button>
             </div>
-            {#if onlyBookmarks && !bookmarks.length}<p>{$t('detail.noBookmarks')}</p>{/if}
           {/if}
-          {#each onbookmark && onlyBookmarks ? bookmarks : anchors as anchor (anchor.id)}
+          {#each showBookmarks && onlyBookmarks ? bookmarks : anchors as anchor (anchor.id)}
             <button
               class="popup-item"
               class:active={anchor.id === activeId}
               onclick={() => jumpTo(anchor.id)}
               role="menuitem"
             >
-              {#if onbookmark}<span class="star-slot">{#if anchor.bookmarked}{@render star()}{/if}</span>{/if}
+              {#if showBookmarks}<span class="star-slot">{#if anchor.bookmarked}{@render star()}{/if}</span>{/if}
               <span class="popup-index">{anchor.index + 1}</span>
               <span class="popup-preview">{anchor.preview}</span>
             </button>
@@ -619,7 +623,7 @@
     display: none;
     flex-direction: column;
     gap: 2px;
-    width: min(300px, 85vw);
+    width: min(280px, 40vw);
     max-height: min(64vh, 520px);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -631,6 +635,9 @@
     scrollbar-width: thin;
     scrollbar-color: var(--color-text-subtle) transparent;
   }
+
+  .prompt-popup.personal { width: min(300px, 85vw); }
+  .prompt-popup.personal .popup-item { padding-inline: var(--space-1); }
 
   .prompt-popup::-webkit-scrollbar {
     width: 8px;
@@ -655,7 +662,7 @@
     align-items: baseline;
     gap: var(--space-2);
     width: 100%;
-    padding: 0.38rem var(--space-1);
+    padding: 0.38rem var(--space-3);
     background: transparent;
     border: none;
     border-radius: var(--radius-md);
